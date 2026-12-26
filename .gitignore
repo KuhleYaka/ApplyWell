@@ -1,0 +1,13 @@
+# Real people's details. Never commit these.
+app/Profile.gs
+app/Jobs.gs
+*.pdf
+*.docx
+*.zip
+
+# Local files
+test/*.png
+test/font.css
+node_modules/
+.clasp.json
+.clasprc.json

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base target="_blank">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Formal stationery: navy on white, ruled lines, serif headings. Dark red only for deadlines and warnings. */
+:root{--navy:#14284b;--ink:#1c2433;--soft:#505b6e;--line:#cfd5df;--mist:#f4f6f9;--red:#8c1d2c;--done:#1f5f46;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font:18px/1.5 "Source Sans 3","Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--navy);color:#fff}
+header div{max-width:600px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:10px;font:600 21px/1.25 "Source Serif 4",Georgia,serif}
+header .who{margin-left:auto;font:400 16px/1.4 "Source Sans 3","Segoe UI",Roboto,Arial,sans-serif;color:#d3dbea;text-align:right}
+main{max-width:600px;margin:0 auto;padding:24px 20px calc(130px + env(safe-area-inset-bottom))}
+main:focus{outline:0}
+svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;color:var(--navy)}
+h1{font-size:29px;line-height:1.2;margin:0 0 8px}
+h2{font-size:21px;line-height:1.3;margin:34px 0 8px}
+b{font-weight:600}
+p{margin:0 0 14px}
+a{color:var(--navy);text-underline-offset:3px}
+.soft{color:var(--soft)}
+button,.btn{font:inherit;font-weight:600;width:100%;min-height:54px;padding:11px 18px;border:1px solid var(--navy);border-radius:3px;background:#fff;color:var(--navy);cursor:pointer;text-decoration:none;display:flex;align-items:center;justify-content:center;text-align:center;margin:0 0 10px;gap:10px;touch-action:manipulation;transition:background-color .15s,border-color .15s}
+.go{background:var(--navy);color:#fff}
+@media (hover:hover){button:not(.go):not(:disabled):hover,a.btn:not(.go):hover{background:var(--mist)}.go:not(:disabled):hover{background:#1e3a6b}}
+button:not(.go):not(:disabled):active,a.btn:not(.go):active{background:#e3e8f1}
+.go:not(:disabled):active{background:#0c1a33}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+button:disabled{opacity:.45;cursor:default}
+button.text{border:0;background:none!important;text-decoration:underline;text-underline-offset:3px;font-weight:400;min-height:48px;padding:8px 0;width:auto;justify-content:flex-start}
+:focus-visible{outline:3px solid #5b8def;outline-offset:2px}
+.status{border-top:1px solid var(--line);margin:14px 0 0;padding:14px 0 0}
+.status p{margin:0}
+.next{border:1px solid var(--navy);border-top-width:5px;margin:18px 0 0;padding:18px 18px 10px}
+.next h2{margin:0 0 2px;font-size:25px;line-height:1.2}
+.when{font-weight:600;color:var(--red)}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--navy)}
+.list li{border-bottom:1px solid var(--line)}
+.row{border:0;border-radius:0;margin:0;padding:14px 0;min-height:64px;font-weight:400;text-align:left;justify-content:space-between;gap:14px;background:none;color:var(--ink)}
+.row b,.row span{display:block}
+.row .side{flex:none;text-align:right;font-size:16px;max-width:42%}
+.row .where{font-size:16px;color:var(--soft)}
+.step{display:grid;grid-template-columns:32px 1fr;column-gap:8px;padding:20px 0;border-top:1px solid var(--line)}
+.num{font:600 21px/1.3 "Source Serif 4",Georgia,serif;color:var(--navy);padding-top:3px}
+.num svg{color:var(--done);margin-top:2px}
+.bar{height:6px;background:var(--line);margin:0 0 26px}
+.bar i{display:block;height:100%;background:var(--navy)}
+.wait{height:6px;background:var(--line);overflow:hidden;margin-top:22px}
+.wait i{display:block;width:35%;height:100%;background:var(--navy);animation:slide 1.6s ease-in-out infinite alternate}
+@keyframes slide{from{transform:translateX(0)}to{transform:translateX(186%)}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.oops{color:var(--red);font-weight:600;margin:6px 0 0}
+.oops:empty{display:none}
+[aria-invalid=true]{border:2px solid var(--red)}
+.step h2{margin:3px 0 6px}
+.note{border:1px solid var(--line);border-left:4px solid var(--red);background:var(--mist);padding:12px 14px;margin:16px 0 18px}
+.note:empty,[hidden]{display:none!important}
+.good{color:var(--done);font-weight:600}
+label{display:block;font-weight:600;margin:16px 0 4px}
+.tick{font-weight:400;display:flex;gap:12px;align-items:center;margin:0;min-height:48px}
+.tick input{width:22px;height:22px;flex:none;accent-color:var(--navy)}
+input,textarea,select{font:inherit;width:100%;min-height:52px;padding:12px;border:1px solid #7b8699;border-radius:3px;background:#fff;color:var(--ink)}
+textarea{min-height:380px;padding:20px 18px;margin-bottom:10px;font:17px/1.6 "Source Serif 4",Georgia,serif}
+.links a{display:inline-block;padding:8px 16px 8px 0}
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--navy);padding-bottom:env(safe-area-inset-bottom)}
+nav div{max-width:600px;margin:auto;display:flex}
+nav button{border:0;border-radius:0;margin:0;min-height:66px;padding:6px 4px;font-size:16px;line-height:1.2;font-weight:400;border-top:4px solid transparent;flex-direction:column;gap:3px;color:var(--soft)}
+nav [aria-current]{font-weight:600;color:var(--navy);border-top-color:var(--navy)}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(82px + env(safe-area-inset-bottom));max-width:568px;margin:auto;padding:14px 16px;border-radius:3px;background:var(--done);color:#fff;font-weight:600}
+#msg.bad{background:var(--red)}
+.test{background:#f3e3b0;padding:8px 20px;text-align:center;font-weight:600}
+</style>
+</head>
+<body>
+<div class="test" id="test" hidden>Test mode. Every email comes to you.</div>
+<header><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4M9 14l2 2 4-4"/></svg>ApplyWell<span class="who" id="who"></span></div></header>
+<main id="view" tabindex="-1"><h1>Preparing your applications</h1><p>The first time takes about a minute. Keep this page open.</p><div class="wait"><i></i></div></main>
+<nav id="nav" hidden aria-label="Main"><div></div></nav>
+<div id="msg" role="status" hidden></div>
+<script>
+var S = null, page = 'home', busy = false, all = false;
+var $ = function (id) { return document.getElementById(id); };
+
+// Builds elements from text only, so words from an advert can never run as code.
+function el(tag, props) {
+  var e = document.createElement(tag);
+  Object.keys(props || {}).forEach(function (k) { if (k in e) e[k] = props[k]; else e.setAttribute(k, props[k]); });
+  for (var i = 2; i < arguments.length; i++) if (arguments[i]) e.append(arguments[i]);
+  return e;
+}
+// Line icons in one style. They sit beside words, so screen readers skip them.
+var ICONS = { home: 'M3 7h18v13H3zM8 7V4h8v3M3 13h18', sent: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', files: 'M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6',
+  tick: 'M20 6L9 17l-5-5', back: 'M15 18l-6-6 6-6', copy: 'M9 9h11v12H9zM5 15H4V3h11v2', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', plus: 'M12 5v14M5 12h14', mail: 'M3 5h18v14H3zM3 6l9 7 9-7' };
+function icon(n) {
+  var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[n]); s.append(p); return s;
+}
+function lead(n, e) { e.prepend(icon(n)); return e; }
+function t(tag, text, cls) { return el(tag, { textContent: text, className: cls || '' }); }
+function btn(text, fn, cls) { return el('button', { textContent: text, onclick: fn, className: cls || '' }); }
+function say(x, bad) { var m = $('msg'); m.textContent = x; m.className = bad ? 'bad' : ''; m.hidden = false; clearTimeout(say.t); say.t = setTimeout(function () { m.hidden = true; }, bad ? 10000 : 5000); }
+function call(fn, args, ok, wait) {
+  if (busy) return; busy = true;
+  document.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+  if (wait) say(wait);
+  var end = function () { busy = false; document.querySelectorAll('button').forEach(function (b) { b.disabled = b.dataset.off === '1'; }); };
+  var r = google.script.run.withSuccessHandler(function (v) { end(); $('msg').hidden = true; ok(v); })
+    .withFailureHandler(function (e) { end(); say(String(e.message).replace(/^\w*Error: /, ''), true); });
+  r[fn].apply(r, args);
+}
+function take(s) { S = s; draw(); }
+function go(p, stay) {
+  $('msg').hidden = true; page = p; draw(); scrollTo(0, 0); $('view').focus({ preventScroll: true });
+  if (!stay && google.script.history) google.script.history.push({ page: p }, null, p === 'home' ? '' : p);   // the phone's back button
+}
+function home(s, words) { S = s; go('home'); say(words); }
+function url(u) { return /^https?:\/\//i.test(u) ? u : ''; }
+function out(text, u, cls) { return url(u) ? el('a', { href: url(u), rel: 'noopener', textContent: text, className: cls || '' }) : null; }
+function name(j) { return j.firm === 'See advert' ? j.role : j.firm; }
+function about(j) { return j.firm === 'See advert' ? j.note : j.role + (j.city ? ', ' + j.city : ''); }
+function date(iso, long) { return new Date(iso + 'T12:00:00').toLocaleDateString('en-ZA', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' }); }
+function left(j) { return j.closing ? Math.round((new Date(j.closing + 'T12:00:00') - new Date(S.today + 'T12:00:00')) / 864e5) : 9999; }
+function closes(j) {
+  var n = left(j);
+  return n === 9999 ? 'No closing date given' : n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : 'Closes ' + (n <= 7 ? 'in ' + n + ' days, on ' : 'on ') + date(j.closing, true);
+}
+function todo() { return S.jobs.filter(function (j) { return j.status === 'todo' && left(j) >= 0; }).sort(function (a, b) { return left(a) - left(b); }); }
+function ready(j) { return j.auto && j.to && j.docs.every(function (k) { return S.docs.some(function (d) { return d.key === k && d.have; }); }); }
+function yours() { return todo().filter(function (j) { return !(S.auto && ready(j)); }); }
+function sent() { return S.jobs.filter(function (j) { return /sent|applied|replied|bounced|sending/.test(j.status); }); }
+function count(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+function draw() {
+  $('test').hidden = !S.testing; $('who').textContent = S.person.name;
+  var v = $('view'); v.textContent = '';
+  var first = !S.results || !S.autoAsked;
+  $('nav').hidden = first;
+  if (first) return S.results ? askAuto(v) : askResults(v);
+  var bar = $('nav').firstChild; bar.textContent = '';
+  [['home', 'My jobs'], ['sent', 'Applied'], ['files', 'My files']].forEach(function (p) {
+    var b = lead(p[0], btn(p[1], function () { go(p[0]); })); if (page === p[0] || (p[0] === 'home' && !/sent|files/.test(page))) b.setAttribute('aria-current', 'page');
+    bar.append(b);
+  });
+  if (page === 'sent') return drawSent(v);
+  if (page === 'files') return drawFiles(v);
+  if (page === 'add') return drawAdd(v);
+  var j = S.jobs.filter(function (x) { return x.id === page; })[0];
+  if (j) return drawJob(v, j);
+  page = 'home'; drawHome(v);
+}
+
+function question(v, n) { v.append(t('p', 'Question ' + n + ' of 2', 'soft'), el('div', { className: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + n * 50 + '%' }))); }
+function askResults(v) {
+  question(v, 1);
+  v.append(t('h1', S.question.ask), t('p', 'Your letters will say what you choose here. You can change it later.'),
+    btn(S.question.done, function () { call('setResults', ['done'], take); }), btn(S.question.waiting, function () { call('setResults', ['waiting'], take); }));
+}
+
+function askAuto(v) {
+  var r = todo().filter(ready);
+  question(v, 2);
+  v.append(t('h1', 'Should the app apply for you?'),
+    t('p', 'Where an employer takes applications by email, the app sends your letter and documents. You get a copy each time.'),
+    t('p', 'Where an employer uses its own website, you get an email that tells you where to apply.'));
+  if (r.length) v.append(t('p', 'If you say yes, these go out now: ' + r.map(name).join(', ') + '.', 'note'));
+  v.append(btn('Yes, apply for me', function () { setAuto(true); }, 'go'), btn('No, I will send them myself', function () { setAuto(false); }),
+    lead('back', btn('Back', function () { S.results = ''; draw(); }, 'text')));
+}
+function setAuto(on) {
+  call('setAuto', [on], function (r) { take(r.state); if (on) say(r.sent ? 'Applied to ' + count(r.sent, 'employer', 'employers') + '. Check your email.' : 'The app will now apply for you.'); }, on && 'Working on it. This can take a minute.');
+}
+
+function drawHome(v) {
+  var list = yours(), done = sent(), back = done.filter(function (j) { return j.status === 'replied'; }).length;
+  v.append(t('h1', 'Good day, ' + S.person.first));
+  v.append(el('div', { className: 'status' },
+    el('p', {}, t('b', S.auto ? 'The app is applying for you.' : 'The app is not applying for you.')),
+    t('p', count(done.length, 'application', 'applications') + ' done. ' + (back ? count(back, 'employer has', 'employers have') + ' answered.' : 'No answers yet.')),
+    btn(S.auto ? 'Stop applying for me' : 'Start applying for me', function () { if (S.auto) setAuto(false); else { S.autoAsked = false; draw(); } }, 'text')));
+  if (!list.length) v.append(t('h2', 'Nothing for you to do'), t('p', 'New jobs appear here in the morning.'));
+  else {
+    var j = list[0];
+    v.append(el('section', { className: 'next' }, t('p', 'Next application', 'soft'), t('h2', name(j)), t('p', about(j)), t('p', closes(j), j.closing ? 'when' : 'soft'),
+      btn(j.to ? 'Check and send' : 'Start this application', function () { go(j.id); }, 'go')));
+    var rest = list.slice(1);
+    if (rest.length) {
+      v.append(t('h2', 'Other open posts'));
+      var ul = el('ul', { className: 'list' });
+      rest.slice(0, all ? 999 : 5).forEach(function (x) {
+        ul.append(el('li', {}, el('button', { className: 'row', onclick: function () { go(x.id); } },
+          el('span', {}, t('b', name(x)), t('span', about(x), 'where')),
+          t('span', x.closing ? 'Closes ' + date(x.closing) : 'Open', 'side' + (left(x) <= 7 ? ' when' : '')))));
+      });
+      v.append(ul);
+      if (!all && rest.length > 5) v.append(btn('Show all ' + rest.length, function () { all = true; draw(); }, 'text'));
+    }
+  }
+  v.append(lead('plus', btn('Add a job I found', function () { go('add'); }, 'text')));
+}
+
+function step(n, title) {
+  var body = el('div', {}, t('h2', title));
+  for (var i = 2; i < arguments.length; i++) if (arguments[i]) body.append(arguments[i]);
+  return el('section', { className: 'step' }, t('div', String(n), 'num'), body);
+}
+function tickOff(from) { var n = from.closest('.step').querySelector('.num'); n.textContent = ''; n.append(icon('tick'), el('span', { className: 'sr', textContent: 'Done' })); }
+
+function drawJob(v, j) {
+  v.append(lead('back', btn('Back to my jobs', function () { go('home'); }, 'text')), t('h1', name(j)), t('p', about(j)), t('p', closes(j), j.closing ? 'when' : 'soft'));
+  if (j.note && j.firm !== 'See advert') v.append(el('p', { className: 'note' }, t('b', 'Check first: '), j.note));
+
+  var ta = el('textarea', { value: j.letter, 'aria-label': 'Your letter', hidden: true, onchange: function () {
+    j.letter = ta.value; google.script.run.withFailureHandler(function () { say('Your change was not saved. Try again.', true); }).saveLetter(j.id, ta.value); } });
+  var show = btn('Read or change the letter', function () { ta.hidden = !ta.hidden; show.textContent = ta.hidden ? 'Read or change the letter' : 'Close the letter'; }, 'text');
+  var skip = btn('Remove this job from my list', function () { call('setStatus', [j.id, 'skipped'], function (s) { home(s, 'Removed.'); }); }, 'text');
+
+  if (!j.to) {
+    var files = el('p', { className: 'links' });
+    S.docs.forEach(function (d) { if (d.have) files.append(out(d.label, d.url)); });
+    var web = out('Open their page', j.link, 'btn go'); if (web) { lead('open', web); web.onclick = function () { tickOff(web); }; }
+    v.append(
+      step(1, 'Copy your letter', t('p', 'It is already written for this job.'), lead('copy', btn('Copy letter', function (e) {
+        var b = e.currentTarget;
+        var was = ta.hidden; ta.hidden = false; ta.select(); var ok = document.execCommand('copy'); ta.hidden = was;
+        if (ok) tickOff(b);
+        say(ok ? 'Letter copied.' : 'Open the letter below, then press and hold to copy it.', !ok);
+      })), show, ta),
+      step(2, 'Apply on their page', t('p', 'Fill in their form. Paste your letter and add your files where they ask.'), web,
+        files.childNodes.length ? t('p', 'Your files, to save on your phone:', 'soft') : null, files.childNodes.length ? files : null),
+      step(3, 'Come back and tell the app', btn('I have applied', function () { call('setStatus', [j.id, 'applied'], function (s) { home(s, 'Saved under Applied.'); }); })), skip);
+    return;
+  }
+
+  var warn = t('p', '', 'note'), send = lead('mail', btn('Send my application', function () { fire(false); }, 'go')), ticks = [];
+  var box = el('div', {});
+  S.docs.forEach(function (d) {
+    var i = el('input', { type: 'checkbox', checked: j.docs.indexOf(d.key) >= 0, onchange: check });
+    ticks.push({ i: i, d: d }); box.append(el('label', { className: 'tick' }, i, d.label + (d.have ? '' : ' (missing)')));
+  });
+  function check() {
+    var miss = ticks.filter(function (x) { return x.i.checked && !x.d.have; }).map(function (x) { return x.d.label; });
+    send.dataset.off = miss.length ? '1' : '0'; send.disabled = !!miss.length || busy;
+    warn.textContent = miss.length ? 'Missing: ' + miss.join(', ') + '. Add it under My files, or untick it to send without it.' : '';
+  }
+  function fire(again) {
+    call('sendApplication', [j.id, ta.value, ticks.filter(function (x) { return x.i.checked; }).map(function (x) { return x.d.key; }), again], function (r) {
+      if (!r.duplicate) { return home(r.state, 'Sent to ' + name(j) + '. A copy is in your email.'); }
+      warn.textContent = 'You have already emailed ' + j.to + ' about another job.';
+      send.textContent = 'Send this one too'; send.onclick = function () { fire(true); };
+    }, 'Sending your application.');
+  }
+  v.append(step(1, 'Check your letter', t('p', 'It is already written for this job.'), show, ta, out('Read the advert', j.link)),
+    step(2, 'Check your files', t('p', 'The ticked files go with your letter.'), box, warn),
+    step(3, 'Send it', t('p', 'It goes from your Gmail to ' + j.to), send), skip);
+  check();
+}
+
+function drawSent(v) {
+  var list = sent().sort(function (a, b) { return a.sentAt < b.sentAt ? 1 : -1; });
+  v.append(t('h1', 'Applied'));
+  if (!list.length) return v.append(t('p', 'Your applications appear here once they are sent.'), btn('See my jobs', function () { go('home'); }, 'go'));
+  var words = { sent: 'Sent ', applied: 'Applied ', replied: 'They answered', bounced: 'Not delivered', sending: 'Check your Gmail' };
+  var help = { replied: 'Read their answer in Gmail.', bounced: 'The email address did not work. Look for the right one on the advert, then add the job again.', sending: 'Look in your Sent folder to see if this one went out.' };
+  var ul = el('ul', { className: 'list' });
+  list.forEach(function (j) {
+    var w = words[j.status] + (/sent|applied/.test(j.status) && j.sentAt ? date(j.sentAt) : '');
+    ul.append(el('li', {}, el('div', { className: 'row btn' }, el('span', {}, t('b', name(j)), t('span', help[j.status] || about(j), 'where'), out('Read the advert', j.link)),
+      t('span', w, 'side ' + (/bounced|sending/.test(j.status) ? 'when' : 'good')))));
+  });
+  v.append(ul);
+}
+
+function drawFiles(v) {
+  v.append(t('h1', 'My files'), t('p', 'These go with your applications. If you add a new one, it replaces the old one.'));
+  var ul = el('ul', { className: 'list' });
+  S.docs.forEach(function (d) {
+    var f = el('input', { type: 'file', accept: 'application/pdf', hidden: true, 'aria-label': d.label, onchange: function () {
+      var file = f.files[0]; if (!file) return;
+      if (file.type !== 'application/pdf') return say('That is not a PDF. Save it as a PDF first.', true);
+      if (file.size > 8e6) return say('That file is too big. Choose a PDF under 8 MB.', true);
+      var r = new FileReader();
+      r.onload = function () { call('uploadDoc', [d.key, r.result.split(',')[1], file.type], function (s) { take(s); say(d.label + ' saved.'); }, 'Saving your file.'); };
+      r.readAsDataURL(file);
+    } });
+    var b = btn(d.have ? 'Change' : 'Add file', function () { f.click(); }, d.have ? '' : 'go');
+    b.style.cssText = 'width:auto;flex:none;margin:0;min-height:48px'; b.setAttribute('aria-label', (d.have ? 'Change ' : 'Add ') + d.label);
+    ul.append(el('li', {}, el('div', { className: 'row btn', style: 'cursor:default' }, el('span', {}, t('b', d.label), d.have ? out('Open', d.url) : t('span', 'Missing', 'when')), b), f));
+  });
+  v.append(ul, t('h2', S.question.title), t('p', S.results === 'done' ? S.question.doneNow : S.question.waitingNow),
+    btn(S.results === 'done' ? 'I am still waiting for results' : 'I now have my results', function () { call('setResults', [S.results === 'done' ? 'waiting' : 'done'], function (s) { take(s); say('Changed. Letters you edited yourself stay the same.'); }); }));
+}
+
+function drawAdd(v) {
+  v.append(lead('back', btn('Back to my jobs', function () { go('home'); }, 'text')), t('h1', 'Add a job you found'), t('p', 'Fill in what you know. The app writes the letter.'));
+  if (S.auto) v.append(t('p', 'If you add an email address, the app applies for you tomorrow morning.', 'note'));
+  var f = {}, bad = {};
+  function add(k, label, input, hint) {
+    input.id = 'f_' + k; f[k] = input; bad[k] = el('p', { className: 'oops', id: 'e_' + k });
+    input.setAttribute('aria-describedby', 'e_' + k);
+    input.onchange = function () { mark(k, ''); };
+    v.append(el('label', { htmlFor: input.id, textContent: label }), input, bad[k]);
+  }
+  function mark(k, words) { bad[k].textContent = words; f[k].setAttribute('aria-invalid', words ? 'true' : 'false'); }
+  add('firm', 'Name of the employer', el('input', { type: 'text', autocomplete: 'off' }));
+  add('city', 'City', el('input', { type: 'text' }));
+  add('to', 'Email address to apply to', el('input', { type: 'email', inputMode: 'email', autocomplete: 'off' }));
+  add('link', 'Or the link to the advert', el('input', { type: 'url', inputMode: 'url' }));
+  add('closing', 'Closing date, if there is one', el('input', { type: 'date' }));
+  var kinds = el('select', {});
+  Object.keys(S.fields).forEach(function (k) { kinds.append(el('option', { value: k, textContent: S.fields[k] })); });
+  add('focus', 'Kind of work', kinds);
+  v.append(el('div', { style: 'height:20px' }), btn('Add this job', function () {
+    var o = {}, to = f.to.value.trim(), link = f.link.value.trim();
+    Object.keys(f).forEach(function (k) { o[k] = f[k].value.trim(); });
+    mark('firm', o.firm ? '' : 'Type the name of the employer.');
+    mark('to', !to && !link ? 'Add an email address here, or a link below.' : to && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(to) ? 'Check this address. It should look like name@company.co.za.' : '');
+    mark('link', link && !url(link) ? 'Copy the whole link. It starts with https://' : '');
+    var first = v.querySelector('[aria-invalid=true]');
+    if (first) return first.focus();
+    call('addJob', [o], function (s) { home(s, 'Job added.'); });
+  }, 'go'));
+}
+
+if (google.script.history) google.script.history.setChangeHandler(function (e) { if (S) go(e.state && e.state.page || 'home', true); });
+call('start', [], function (s) {
+  if (!s.wrongAccount) return take(s);
+  $('view').textContent = '';
+  $('view').append(t('h1', 'Please switch accounts'), t('p', 'You are signed in as ' + s.wrongAccount + '.'), t('p', 'This account does not have access. Sign in with the Google account that you were invited with, then open the link again.'));
+});
+</script>
+</body>
+</html>
