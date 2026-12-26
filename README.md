@@ -20,6 +20,7 @@ It is a Google Apps Script web app. It uses no AI service and no paid hosting. L
 | `app/Jobs.example.gs` | Example of the first list of jobs |
 | `test/` | Server and screen tests |
 | `docs/setup.md` | How to put it online |
+| `SECURITY.md` | What it can reach, and what protects the user |
 
 ## Test
 

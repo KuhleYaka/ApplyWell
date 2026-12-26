@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <base target="_blank">
 <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -117,7 +118,7 @@ function go(p, stay) {
 }
 function home(s, words) { S = s; go('home'); say(words); }
 function url(u) { return /^https?:\/\//i.test(u) ? u : ''; }
-function out(text, u, cls) { return url(u) ? el('a', { href: url(u), rel: 'noopener', textContent: text, className: cls || '' }) : null; }
+function out(text, u, cls) { return url(u) ? el('a', { href: url(u), rel: 'noopener noreferrer', textContent: text, className: cls || '' }) : null; }
 function name(j) { return j.firm === 'See advert' ? j.role : j.firm; }
 function about(j) { return j.firm === 'See advert' ? j.note : j.role + (j.city ? ', ' + j.city : ''); }
 function date(iso, long) { return new Date(iso + 'T12:00:00').toLocaleDateString('en-ZA', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' }); }
@@ -127,7 +128,7 @@ function closes(j) {
   return n === 9999 ? 'No closing date given' : n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : 'Closes ' + (n <= 7 ? 'in ' + n + ' days, on ' : 'on ') + date(j.closing, true);
 }
 function todo() { return S.jobs.filter(function (j) { return j.status === 'todo' && left(j) >= 0; }).sort(function (a, b) { return left(a) - left(b); }); }
-function ready(j) { return j.auto && j.to && j.docs.every(function (k) { return S.docs.some(function (d) { return d.key === k && d.have; }); }); }
+function ready(j) { return j.auto && j.to && j.docs.every(function (k) { return S.askFirst.indexOf(k) < 0 && S.docs.some(function (d) { return d.key === k && d.have; }); }); }
 function yours() { return todo().filter(function (j) { return !(S.auto && ready(j)); }); }
 function sent() { return S.jobs.filter(function (j) { return /sent|applied|replied|bounced|sending/.test(j.status); }); }
 function count(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
@@ -137,7 +138,7 @@ function draw() {
   var v = $('view'); v.textContent = '';
   var first = !S.results || !S.autoAsked;
   $('nav').hidden = first;
-  if (first) return S.results ? askAuto(v) : askResults(v);
+  if (first) return !S.results ? askResults(v) : S.filesAsked || !lacking().length ? askAuto(v) : askFiles(v);
   var bar = $('nav').firstChild; bar.textContent = '';
   [['home', 'My jobs'], ['sent', 'Applied'], ['files', 'My files']].forEach(function (p) {
     var b = lead(p[0], btn(p[1], function () { go(p[0]); })); if (page === p[0] || (p[0] === 'home' && !/sent|files/.test(page))) b.setAttribute('aria-current', 'page');
@@ -151,7 +152,7 @@ function draw() {
   page = 'home'; drawHome(v);
 }
 
-function question(v, n) { v.append(t('p', 'Question ' + n + ' of 2', 'soft'), el('div', { className: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + n * 50 + '%' }))); }
+function question(v, n) { v.append(t('p', 'Step ' + n + ' of 3', 'soft'), el('div', { className: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.round(n * 100 / 3) + '%' }))); }
 function askResults(v) {
   question(v, 1);
   v.append(t('h1', S.question.ask), t('p', 'Your letters will say what you choose here. You can change it later.'),
@@ -160,13 +161,13 @@ function askResults(v) {
 
 function askAuto(v) {
   var r = todo().filter(ready);
-  question(v, 2);
+  question(v, 3);
   v.append(t('h1', 'Should the app apply for you?'),
     t('p', 'Where an employer takes applications by email, the app sends your letter and documents. You get a copy each time.'),
     t('p', 'Where an employer uses its own website, you get an email that tells you where to apply.'));
   if (r.length) v.append(t('p', 'If you say yes, these go out now: ' + r.map(name).join(', ') + '.', 'note'));
   v.append(btn('Yes, apply for me', function () { setAuto(true); }, 'go'), btn('No, I will send them myself', function () { setAuto(false); }),
-    lead('back', btn('Back', function () { S.results = ''; draw(); }, 'text')));
+    lead('back', btn('Back', function () { if (S.filesAsked) S.filesAsked = false; else S.results = ''; draw(); }, 'text')));
 }
 function setAuto(on) {
   call('setAuto', [on], function (r) { take(r.state); if (on) say(r.sent ? 'Applied to ' + count(r.sent, 'employer', 'employers') + '. Check your email.' : 'The app will now apply for you.'); }, on && 'Working on it. This can take a minute.');
@@ -211,7 +212,7 @@ function drawJob(v, j) {
   v.append(lead('back', btn('Back to my jobs', function () { go('home'); }, 'text')), t('h1', name(j)), t('p', about(j)), t('p', closes(j), j.closing ? 'when' : 'soft'));
   if (j.note && j.firm !== 'See advert') v.append(el('p', { className: 'note' }, t('b', 'Check first: '), j.note));
 
-  var ta = el('textarea', { value: j.letter, 'aria-label': 'Your letter', hidden: true, onchange: function () {
+  var ta = el('textarea', { value: j.letter, maxLength: 2900, 'aria-label': 'Your letter', hidden: true, onchange: function () {
     j.letter = ta.value; google.script.run.withFailureHandler(function () { say('Your change was not saved. Try again.', true); }).saveLetter(j.id, ta.value); } });
   var show = btn('Read or change the letter', function () { ta.hidden = !ta.hidden; show.textContent = ta.hidden ? 'Read or change the letter' : 'Close the letter'; }, 'text');
   var skip = btn('Remove this job from my list', function () { call('setStatus', [j.id, 'skipped'], function (s) { home(s, 'Removed.'); }); }, 'text');
@@ -228,6 +229,7 @@ function drawJob(v, j) {
         say(ok ? 'Letter copied.' : 'Open the letter below, then press and hold to copy it.', !ok);
       })), show, ta),
       step(2, 'Apply on their page', t('p', 'Fill in their form. Paste your letter and add your files where they ask.'), web,
+        web ? t('p', 'This opens ' + new URL(j.link).hostname.replace(/^www\./, '') + '. Never pay to apply, and never give a password or bank PIN.', 'soft') : null,
         files.childNodes.length ? t('p', 'Your files, to save on your phone:', 'soft') : null, files.childNodes.length ? files : null),
       step(3, 'Come back and tell the app', btn('I have applied', function () { call('setStatus', [j.id, 'applied'], function (s) { home(s, 'Saved under Applied.'); }); })), skip);
     return;
@@ -272,24 +274,41 @@ function drawSent(v) {
   v.append(ul);
 }
 
-function drawFiles(v) {
-  v.append(t('h1', 'My files'), t('p', 'These go with your applications. If you add a new one, it replaces the old one.'));
+function fileList(keys) {
   var ul = el('ul', { className: 'list' });
-  S.docs.forEach(function (d) {
+  S.docs.filter(function (d) { return !keys || keys.indexOf(d.key) >= 0; }).forEach(function (d) {
     var f = el('input', { type: 'file', accept: 'application/pdf', hidden: true, 'aria-label': d.label, onchange: function () {
       var file = f.files[0]; if (!file) return;
       if (file.type !== 'application/pdf') return say('That is not a PDF. Save it as a PDF first.', true);
       if (file.size > 8e6) return say('That file is too big. Choose a PDF under 8 MB.', true);
       var r = new FileReader();
-      r.onload = function () { call('uploadDoc', [d.key, r.result.split(',')[1], file.type], function (s) { take(s); say(d.label + ' saved.'); }, 'Saving your file.'); };
+      r.onload = function () { call('uploadDoc', [d.key, r.result.split(',')[1]], function (s) { take(s); say(d.label + ' saved.'); }, 'Saving your file.'); };
       r.readAsDataURL(file);
     } });
     var b = btn(d.have ? 'Change' : 'Add file', function () { f.click(); }, d.have ? '' : 'go');
     b.style.cssText = 'width:auto;flex:none;margin:0;min-height:48px'; b.setAttribute('aria-label', (d.have ? 'Change ' : 'Add ') + d.label);
     ul.append(el('li', {}, el('div', { className: 'row btn', style: 'cursor:default' }, el('span', {}, t('b', d.label), d.have ? out('Open', d.url) : t('span', 'Missing', 'when')), b), f));
   });
+  return ul;
+}
+function lacking() { return S.docs.filter(function (d) { return S.need.indexOf(d.key) >= 0 && !d.have; }); }
+
+function askFiles(v) {
+  question(v, 2);
+  v.append(t('h1', 'Add your documents'), t('p', 'Choose the PDF files on your phone. They are saved in your own Google Drive.'), fileList(S.need), el('div', { style: 'height:20px' }),
+    btn('I will do this later', function () { S.filesAsked = true; draw(); }), lead('back', btn('Back', function () { S.results = ''; draw(); }, 'text')));
+}
+
+function drawFiles(v) {
+  v.append(t('h1', 'My files'), t('p', 'These go with your applications. If you add a new one, it replaces the old one.'));
+  var ul = fileList();
   v.append(ul, t('h2', S.question.title), t('p', S.results === 'done' ? S.question.doneNow : S.question.waitingNow),
     btn(S.results === 'done' ? 'I am still waiting for results' : 'I now have my results', function () { call('setResults', [S.results === 'done' ? 'waiting' : 'done'], function (s) { take(s); say('Changed. Letters you edited yourself stay the same.'); }); }));
+  var sure = el('div', { hidden: true }, t('p', 'This deletes your job list and letters from the app, moves your documents to the bin in your Drive, and stops the app. Emails already sent stay in your Gmail.', 'note'),
+    btn('Yes, delete everything', function () { call('deleteMyData', [], function () {
+      $('nav').hidden = true; v.textContent = ''; v.append(t('h1', 'Your data is deleted'), t('p', 'You can close this page.')); }, 'Deleting your data.'); }));
+  v.append(t('h2', 'Privacy'), t('p', 'Your list and documents are kept in your own Google account. Your ID and certificates are never sent unless you press Send yourself.'),
+    btn('Delete my data', function () { sure.hidden = !sure.hidden; }, 'text'), sure);
 }
 
 function drawAdd(v) {

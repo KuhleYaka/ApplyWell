@@ -1,44 +1,90 @@
-const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const props={},files=[],mail=[];let grid=[],trig=[];let me='thandi.example@gmail.com',threads={},alerts=[],n=0,failSend=false;
-const blob=(d,t,nm)=>({d,t,nm,getAs(x){return blob(d,x,nm)},setName(z){this.nm=z;return this}});
-const file=b=>({makeCopy(n){files.push(file(blob('c','application/pdf',n)))},nm:b.nm,b,getUrl:()=>'https://drive.google.com/x',getBlob:()=>blob(b.d,b.t,b.nm),setName(z){this.nm=z},moveTo(){}});
-const folder={getId:()=>'F',getFilesByName(q){const l=files.filter(f=>f.nm===q);return{hasNext:()=>l.length>0,next:()=>l.shift()}},createFile(b){const f=file(b);files.push(f);return f}};
-const shared={getFilesByName:q=>{let l=/CV|record/.test(q)?[file(blob('s','p',q))]:[];return{hasNext:()=>l.length>0,next:()=>l.shift()}}};let page={c:403,h:''};
-const range=(r,c,h=1,w=1)=>({setNumberFormat(){return this},setValues(v){v.forEach((row,i)=>{grid[r-1+i]=grid[r-1+i]||[];row.forEach((x,k)=>{assert(!/^=/.test(x));grid[r-1+i][c-1+k]=x})});return this},setValue(x){grid[r-1][c-1]=x;return this},getValues(){return Array.from({length:h},(_,i)=>grid[r-1+i].slice(c-1,c-1+w))}});
-const sh={setName(){return this},getMaxRows:()=>1000,getRange:range,setFrozenRows(){},getLastRow:()=>grid.length,getDataRange:()=>range(1,1,grid.length,21),insertRowAfter(){}};
-const ctx={console:{log(){},warn(){}},Date,UrlFetchApp:{fetch:()=>({getResponseCode:()=>page.c,getContentText:()=>page.h})},
-Session:{getEffectiveUser:()=>({getEmail:()=>me})},
-PropertiesService:{getUserProperties:()=>({getProperty:k=>props[k]||null,setProperty:(k,v)=>props[k]=v})},
-DriveApp:{createFolder:()=>folder,getFolderById:i=>i==='SHARED'?shared:folder,getFileById:()=>({moveTo(){}})},
-SpreadsheetApp:{create:()=>({getSheets:()=>[sh],getId:()=>'S'}),openById:()=>({getSheetByName:()=>sh}),flush(){}},
-ScriptApp:{getProjectTriggers:()=>trig,deleteTrigger(){},newTrigger:f=>({timeBased(){return this},everyDays(){return this},atHour(){return this},create(){trig.push({getHandlerFunction:()=>f})}}),getService:()=>({getUrl:()=>'https://script.google.com/app'})},
-Utilities:{getUuid:()=>'id'+(++n),formatDate:(d,z,f)=>f==='yyyy-MM-dd'?new Date(+d+72e5).toISOString().slice(0,10):'26 December 2026',newBlob:blob,base64Decode:x=>x},
-LockService:{getUserLock:()=>({waitLock(){},releaseLock(){}})},
-GmailApp:{createDraft:(to,s,b,o)=>({send(){if(failSend)throw new Error('quota');mail.push({to,s,b,o});const id='T'+mail.length;threads[id]=['Thandi <'+me+'>'];return{getThread:()=>({getId:()=>id})}}}),sendEmail:(to,s,b,o)=>{if(o)assert(o.attachments.length<=10);mail.push({to,s,b})},
- search:()=>alerts.map(h=>({getMessages:()=>[{getDate:()=>new Date(),getBody:()=>h}]})),getThreadById:id=>({getMessages:()=>threads[id].map(f=>({getFrom:()=>f}))})}};
-vm.createContext(ctx);for(const f of['Code.gs','Jobs.example.gs','Profile.example.gs'])vm.runInContext(fs.readFileSync(require('path').join(__dirname,'../app',f),'utf8'),ctx);
-me='someone@gmail.com';assert.equal(ctx.start().wrongAccount,me);assert.equal(files.length+grid.length,0);
-me='developer.example@gmail.com';ctx.start();ctx.setResults('waiting');ctx.uploadDoc('cv','x','application/pdf');{const z=ctx.getState().jobs.find(j=>/^Harb/.test(j.firm));ctx.sendApplication(z.id,z.letter,['cv']);assert(mail.length===2&&mail.every(m=>m.to===me));}
-for(const k in props)delete props[k];files.length=0;grid=[];trig=[];mail.length=0;me='thandi.example@gmail.com';
-vm.runInContext("PROFILE.docsFolderId='SHARED'",ctx);ctx.start();assert.equal(files.length,2);ctx.start();assert.equal(files.length,2);assert.equal(trig.length,1);files.length=0;vm.runInContext("PROFILE.docsFolderId=''",ctx);
-let s=ctx.getState();assert.equal(s.jobs.length,7);
-const by=f=>ctx.getState().jobs.find(j=>j.firm.startsWith(f));
-let c=by('Harbour');assert.throws(()=>ctx.sendApplication(c.id,c.letter,['cv']),/results/);
-ctx.setResults('waiting');c=by('Harbour');assert(/waiting for my final results/.test(c.letter));
-assert.throws(()=>ctx.sendApplication(c.id,c.letter,['cv']),/not been uploaded/);
-assert.throws(()=>ctx.uploadDoc('cv','x','image/png'),/PDF/);
-for(const k of['cv','record','id','reference'])ctx.uploadDoc(k,'x','application/pdf');ctx.uploadDoc('cv','y','application/pdf');
-assert.equal(files.filter(f=>/^Thandi.*CV/.test(f.nm)).length,1);
-failSend=true;assert.throws(()=>ctx.sendApplication(c.id,c.letter,['cv']),/quota/);assert.equal(by('Harbour').status,'todo');failSend=false;
-ctx.sendApplication(c.id,c.letter,['cv']);assert.equal(by('Harbour').status,'sent');assert.equal(mail[0].o.attachments.length,2);assert(/^Applied: Harbour/.test(mail[1].s)&&mail[1].to===me);
-assert.throws(()=>ctx.sendApplication(c.id,c.letter,['cv']),/already/);assert.throws(()=>ctx.setStatus(c.id,'todo'),/already/);
-ctx.addJob({firm:'=HACK()',to:'careers@harbour.example.com'});let h=ctx.getState().jobs.at(-1);assert(ctx.sendApplication(h.id,h.letter,['cv']).duplicate);
-assert.throws(()=>ctx.addJob({firm:'a',link:'javascript:1'}),/link/);
-alerts=[`<a href="https://pnet.co.za/1?a=1&amp;b=2"><b>Candidate Attorney</b></a><br>Smith Inc<br>Pretoria <a href="https://pnet.co.za/2">Candidate Attorney</a> Jones Inc <a href="https://x/3">Senior Attorney 5 years</a> <a href="https://x/4">BCom Graduate</a> Bank<a href="https://www.google.com/url?rct=j&url=https%3A%2F%2Ffirm.co.za%2Fp&ct=1">LLB vacancy</a> <a href="https://x/5">Chef</a><a href="https://x/u">Unsubscribe</a>`];
-threads.T1.push('HR <hr@harbour.example.com>');let b4=ctx.getState().jobs.length;ctx.daily();
-let a=ctx.getState().jobs.slice(b4);console.log(a.map(j=>[j.role,j.note,j.link]));assert.equal(a.length,4);assert.equal(by('Harbour').status,'replied');
-console.log(mail.at(-1).b);ctx.daily();assert.equal(ctx.getState().jobs.length,b4+4);
-let m0=mail.length;ctx.daily();assert(!mail.slice(m0).some(m=>m.o));let r=ctx.setAuto(true);assert.equal(r.sent,1);const T=mail.filter(m=>/^Apply for these/.test(m.s));assert.equal(T.length,Math.ceil(r.told/10));assert(r.told>=9&&T.every(m=>m.to===me));console.log(r.told,'\n'+T[0].b.slice(0,1500));assert.equal(by('Stone').status,'sent');for(const f of['Birch'])assert.equal(by(f).status,'todo');m0=mail.length;ctx.addJob({firm:'New Firm',to:'a@new.co.za'});ctx.daily();ctx.daily();assert.equal(mail.slice(m0).filter(m=>m.o).length,1);assert(!mail.slice(m0).some(m=>/^Apply for these/.test(m.s)));alerts.push('<a href="https://z.co.za/9">Legal Intern</a> Zed Inc');ctx.daily();ctx.daily();assert.equal(mail.slice(m0).filter(m=>/^Apply for these/.test(m.s)).length,1);console.log(mail.find(m=>/Applied: New/.test(m.s)).b.slice(0,260));
+// Runs the server code against stand-ins for Google's services, using the invented example profile.
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const APP = process.env.APP || path.join(__dirname, '../app'), REAL = !!process.env.REAL;
+const USER = REAL ? process.env.REAL : 'thandi.example@gmail.com', DEV = REAL ? process.env.DEV : 'developer.example@gmail.com';
+let me = USER, props = {}, triggers = [], mail = [], drive = {}, inbox = [], threads = {}, page = { c: 403, h: '' }, n = 0, failSend = false, logs = [];
+const blob = (d, t, name) => ({ d, t, name, getAs() { return this; }, setName(x) { this.name = x; return this; }, getBytes: () => d, getDataAsString: () => String(d) });
+const ctx = {
+  console: { log() {}, warn: x => logs.push(String(x)) }, Date, encodeURIComponent, decodeURIComponent,
+  Session: { getEffectiveUser: () => ({ getEmail: () => me }) },
+  PropertiesService: { getUserProperties: () => { const p = props[me] = props[me] || {}; return {
+    getProperty: k => k in p ? p[k] : null, getProperties: () => ({ ...p }), deleteProperty: k => delete p[k], deleteAllProperties: () => { props[me] = {}; },
+    setProperty: (k, v) => { assert(Buffer.byteLength(v) <= 9000, 'property over 9 KB'); p[k] = v; } }; } },
+  LockService: { getUserLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  ScriptApp: { getProjectTriggers: () => triggers.slice(), deleteTrigger: t => { triggers = triggers.filter(x => x !== t); }, getOAuthToken: () => 'token', invalidateAuth() {},
+    newTrigger: f => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, create() { triggers.push({ getHandlerFunction: () => f }); } }), getService: () => ({ getUrl: () => 'https://script.google.com/app' }) },
+  Utilities: { formatDate: (d, z, f) => f === 'yyyy-MM-dd' ? new Date(+d + 72e5).toISOString().slice(0, 10) : '26 December 2026', newBlob: blob, base64Decode: x => [...Buffer.from(x, 'base64')], base64DecodeWebSafe: x => Buffer.from(x, 'base64url').toString() },
+  Drive: { Files: { create: (f, b) => { const id = 'd' + ++n; drive[id] = { ...f, b }; return { id, webViewLink: 'https://drive.google.com/' + id }; }, update: (f, id) => Object.assign(drive[id], f) } },
+  UrlFetchApp: { fetch: u => { const d = u.match(/files\/(\w+)\?alt=media$/); if (d) return { getResponseCode: () => drive[d[1]] && !drive[d[1]].trashed ? 200 : 404, getBlob: () => blob('pdf', 'application/pdf', 'x') };
+    assert(u.startsWith('https://lawtutorsa.co.za/')); return { getResponseCode: () => page.c, getContentText: () => page.h }; } },
+  MailApp: { sendEmail: (to, s, b, o) => { if (failSend) throw new Error('quota for ' + to); assert(!/[\r\n]/.test(to + s)); mail.push({ to, s, b, files: (o.attachments || []).map(a => a.name), o }); } },
+  Gmail: { Users: {
+    Messages: { list: (u, o) => ({ messages: /^in:sent/.test(o.q) ? [{ id: 's', threadId: 't:' + o.q.split(' ')[1].slice(3) }] : inbox.map((_, i) => ({ id: i })) }), get: (u, i) => inbox[i] },
+    Threads: { get: (u, id) => ({ messages: (threads[id] || [me]).map(f => ({ payload: { headers: [{ name: 'From', value: f }] } })) }) } } },
+};
+vm.createContext(ctx);
+for (const f of ['Code.gs', REAL ? 'Jobs.gs' : 'Jobs.example.gs', REAL ? 'Profile.gs' : 'Profile.example.gs']) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx);
+const PDF = Buffer.from('%PDF-1.7 test').toString('base64'), out = m => mail.filter(x => x.to !== USER && x.to !== DEV);
+const job = f => ctx.start().jobs.find(j => j.firm.startsWith(f));
 
-page={c:200,h:'<a href="https://lawtutorsa.co.za/job/candidate-attorney-one/">x</a><a href="https://lawtutorsa.co.za/job/candidate-attorney-new-firm/">y</a><a href="https://lawtutorsa.co.za/job/candidate-attorney-new-firm/">y</a><a href="https://lawtutorsa.co.za/job/legal-secretary/">'};ctx.addJob({firm:'Known',link:'https://lawtutorsa.co.za/job/candidate-attorney-one/'});let q=ctx.getState().jobs.length;ctx.daily();ctx.daily();assert.equal(ctx.getState().jobs.length,q+1);console.log(ctx.getState().jobs.at(-1).role);
-fs.writeFileSync(require('path').join(__dirname,'state.json'),JSON.stringify((()=>{const z=ctx.getState();z.jobs=z.jobs.slice(0,7);z.today='2099-01-08';return z})()));console.log('OK');
+// 1. A stranger gets nothing, from any function the page can reach.
+me = 'stranger@gmail.com';
+const answer = ctx.start(); assert.deepEqual(Object.keys(answer), ['wrongAccount']); assert.equal(answer.wrongAccount, me);
+const pub = Object.keys(ctx).filter(k => typeof ctx[k] === 'function' && !/_$/.test(k) && !['start', 'doGet', 'encodeURIComponent', 'decodeURIComponent', 'Date'].includes(k));
+assert.deepEqual(pub.sort(), ['addJob', 'daily', 'deleteMyData', 'saveLetter', 'sendApplication', 'setAuto', 'setResults', 'setStatus', 'uploadDoc']);
+pub.forEach(k => assert.throws(() => ctx[k]('x', 'y'), /does not have access/, k));
+me = ''; assert.deepEqual(Object.keys(ctx.start()), ['wrongAccount']);
+assert.equal(mail.length + triggers.length + Object.keys(drive).length, 0);
+
+// 2. Test mode never reaches an employer.
+if (!REAL) { me = DEV; ctx.start(); ctx.setResults('waiting'); ctx.uploadDoc('cv', PDF); const h = job('Harbour'); ctx.sendApplication(h.id, h.letter, ['cv']); assert(mail.length === 2 && mail.every(m => m.to === DEV)); ctx.deleteMyData(); }
+mail = []; triggers = []; drive = {}; me = USER;
+
+// 3. Setup happens once.
+let s = ctx.start(); const total = s.jobs.length; s = ctx.start(); assert.equal(s.jobs.length, total); assert.equal(triggers.length, 1); assert(total > 5);
+if (!REAL) {
+// 4. Sending: guarded, once only, limited, and safe when it fails.
+let h = job('Harbour'); assert.throws(() => ctx.sendApplication(h.id, h.letter, ['cv']), /results/); ctx.setResults('waiting'); h = job('Harbour'); assert(/waiting for my final results/.test(h.letter));
+assert.throws(() => ctx.sendApplication(h.id, h.letter, ['cv']), /not been uploaded/);
+assert.throws(() => ctx.uploadDoc('cv', Buffer.from('MZ not a pdf').toString('base64')), /PDF/); assert.throws(() => ctx.uploadDoc('__proto__', PDF), /Unknown/); assert.throws(() => ctx.uploadDoc('cv', 'A'.repeat(12e6)), /too big/);
+['cv', 'record', 'id', 'reference'].forEach(k => ctx.uploadDoc(k, PDF)); ctx.uploadDoc('cv', PDF);
+assert.equal(Object.values(drive).filter(f => /CV/.test(f.name) && !f.trashed).length, 1);
+failSend = true; assert.throws(() => ctx.sendApplication(h.id, h.letter, ['cv'])); assert.equal(job('Harbour').status, 'todo'); failSend = false;
+ctx.sendApplication(h.id, h.letter, ['cv', '__proto__']); assert.equal(job('Harbour').status, 'sent'); assert.equal(out()[0].files.length, 2); assert(mail.some(m => m.to === USER && /^Applied: Harbour/.test(m.s)));
+assert.throws(() => ctx.sendApplication(h.id, h.letter, ['cv']), /already/); assert.throws(() => ctx.setStatus(h.id, 'todo'), /already/);
+
+// 5. Bad input is refused.
+const base = { firm: 'A', to: 'a@b.co.za' };
+for (const to of ['a@b.co.za,c@d.co.za', 'a@b.co.za\nBcc: x@y.z', 'a b@c.co', '<a@b.co>']) assert.throws(() => ctx.addJob({ ...base, to }), /email address/, to);
+for (const link of ['javascript:alert(1)', 'data:text/html,x', 'https://a.b/"onclick=', 'ftp://x']) assert.throws(() => ctx.addJob({ firm: 'A', link }), /link/, link);
+ctx.addJob({ firm: 'X\r\nBcc: evil@x.y', role: 'R\nS', to: 'careers@harbour.example.com' }); const x = ctx.start().jobs.at(-1); assert(!/[\r\n]/.test(x.firm + x.role)); assert(ctx.sendApplication(x.id, x.letter, ['cv']).duplicate); ctx.setStatus(x.id, 'skipped');
+
+// 6. Alerts count only from a real job site that Google confirmed, and only with https links.
+const msg = (from, auth, html) => ({ payload: { mimeType: 'multipart/alternative', headers: [{ name: 'Authentication-Results', value: auth }, { name: 'From', value: from }], parts: [{ mimeType: 'text/html', body: { data: Buffer.from(html).toString('base64url') } }] } });
+const ok = 'mx.google.com; dkim=pass; dmarc=pass (p=REJECT)', a = (u, t) => `<a href="${u}">${t}</a> Firm ${t} `;
+inbox = [msg('PNet <jobs@mail.pnet.co.za>', ok, a('https://pnet.co.za/1?a=1&amp;b=2', 'Candidate Attorney') + a('http://pnet.co.za/2', 'Legal Intern') + a('https://pnet.co.za/3', 'Senior Attorney 5 years') + a('https://pnet.co.za/4', 'BCom Graduate') + a('https://pnet.co.za/5', 'Chef')),
+  msg('PNet <jobs@pnet.co.za>', 'mx.google.com; dmarc=fail', a('https://evil.com/1', 'Candidate Attorney fake')), msg('PNet <jobs@pnet.co.za.evil.com>', ok, a('https://evil.com/2', 'Candidate Attorney fake')),
+  msg('"jobs@pnet.co.za" <x@evil.com>', ok, a('https://evil.com/3', 'Candidate Attorney fake')), msg('PNet <jobs@pnet.co.za>', 'evil.com; dmarc=pass', a('https://evil.com/4', 'Candidate Attorney fake'))];
+threads['t:careers@harbour.example.com'] = [USER, 'HR <hr@harbour.example.com>'];
+let before = ctx.start().jobs.length; ctx.daily(); let added = ctx.start().jobs.slice(before);
+assert.deepEqual(added.map(j => j.link), ['https://pnet.co.za/1?a=1&b=2', 'https://pnet.co.za/4']); assert(added.every(j => !j.to && !j.auto)); assert.equal(job('Harbour').status, 'replied');
+ctx.daily(); assert.equal(ctx.start().jobs.length, before + 2);
+
+// 7. Automatic mode: only marked jobs, never askFirst documents, each told once.
+mail = []; ctx.addJob({ firm: 'Needs ID', to: 'id@needs.co.za' }); const id = ctx.start().jobs.at(-1).id; const raw = JSON.parse(props[me]['job:' + id]); raw.docs = 'cv,id'; props[me]['job:' + id] = JSON.stringify(raw);
+let r = ctx.setAuto(true); assert.equal(r.sent, 1); assert.deepEqual(out().map(m => m.to), ['articles@stone.example.com']); assert(mail.every(m => !/ID copy/.test(m.files.join()) )); assert.equal(job('Birch').status, 'todo');
+const told = mail.filter(m => /^Apply for these/.test(m.s)); assert.equal(told.length, Math.ceil(r.told / 10)); assert(told.every(m => m.to === USER && m.files.length <= 10));
+mail = []; ctx.addJob({ firm: 'New Firm', to: 'a@new.co.za' }); ctx.daily(); ctx.daily(); assert.equal(out().length, 1); assert(!mail.some(m => /^Apply for these/.test(m.s)));
+
+// 8. The job page adds new posts once and ignores other links.
+page = { c: 200, h: ['candidate-attorney-new-firm', 'candidate-attorney-new-firm', 'legal-secretary'].map(l => `<a href="https://lawtutorsa.co.za/job/${l}/">`).join('') + '<a href="https://evil.com/job/candidate-attorney-x/">' };
+before = ctx.start().jobs.length; ctx.daily(); ctx.daily(); assert.equal(ctx.start().jobs.length, before + 1);
+
+// 9. A file deleted in Drive is noticed. Logs hold no personal details.
+const f = job('Birch'); Object.values(drive).forEach(d => { if (/Reference/.test(d.name)) d.trashed = true; }); assert.throws(() => ctx.sendApplication(f.id, f.letter, ['reference']), /no longer in your Drive/);
+assert(!/@|Harbour|Thandi/.test(logs.join())); fs.writeFileSync(path.join(__dirname, 'state.json'), JSON.stringify((() => { const z = ctx.start(); z.jobs = z.jobs.slice(0, 7); z.today = '2099-01-08'; return z; })()));
+
+// 10. Deleting removes everything.
+ctx.deleteMyData(); assert.deepEqual(props[me], {}); assert.equal(triggers.length, 0); assert(Object.values(drive).find(d => /documents/.test(d.name)).trashed);
+} else if (process.env.STATE) { s = ctx.start(); s.today = '2026-12-26'; fs.writeFileSync(process.env.STATE, JSON.stringify(s)); }
+console.log('OK');

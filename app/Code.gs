@@ -1,138 +1,100 @@
 /**
  * ApplyWell: applies for jobs from the user's own Gmail.
  * The developer hosts this. It runs as whoever opens the link, so the user signs in with Google and
- * everything (Gmail, Drive, the list, the morning check) stays in their own account.
- * It emails an employer when the user presses Send, or by itself for jobs marked auto once they turn
- * automatic mode on. They get a copy of every application. No AI service is used.
+ * their list, files and email stay in their own account. No AI service is used.
+ *
+ * Security rules this file keeps:
+ *  - Every function the page can call starts with guard_(), which allows only the two profile addresses.
+ *    Names ending in _ cannot be called from the page.
+ *  - It asks Google for the least access it needs: send email, read email, and only the files it made.
+ *  - It never emails an address found on a website or in an email. Only the first list or the user adds one.
+ *  - Documents marked askFirst in the profile are never sent by automatic mode.
+ *  - Logs hold no names, addresses or message text.
  *
  * Profile.gs holds the person's details and Jobs.gs their first jobs. Copy both from the .example files.
  */
-var FOLDER = 'Job applications';
+var FOLDER = 'ApplyWell documents';
 var MAX_SENDS_PER_DAY = 20;
 var MAX_NEW_PER_RUN = 15;
-
-var COLS = ['id', 'firm', 'role', 'city', 'intake', 'to', 'link', 'closing', 'docs', 'focus', 'extra', 'subject',
-  'note', 'status', 'letter', 'sentAt', 'threadId', 'source', 'addedAt', 'auto', 'told'];
-
-// Built when first needed, because Apps Script may load this file before Profile.gs.
-var docList_ = null;
-function docs_() {
-  if (!docList_) {
-    docList_ = {};
-    Object.keys(PROFILE.docs).forEach(function (k) { docList_[k] = { label: PROFILE.docs[k], file: PROFILE.name + ' - ' + PROFILE.docs[k] + '.pdf' }; });
-  }
-  return docList_;
-}
-
-// Job alert emails that the daily check reads.
-var ALERT_SENDERS = ['pnet.co.za', 'indeed.com', 'linkedin.com', 'careers24.com', 'jobmail.co.za',
-  'executiveplacements.com', 'jobplacements.com', 'talent.com', 'lawtutorsa.co.za', 'googlealerts-noreply@google.com'];
+var MAX_FILE = 8e6;
 var JOB_PAGE = 'https://lawtutorsa.co.za/job-category/candidate-attorney/';
-/* ---------- one-time setup ---------- */
+
+// Job alert emails that the morning check reads. Each must come from the site itself.
+var ALERT_SITES = ['pnet.co.za', 'indeed.com', 'linkedin.com', 'careers24.com', 'jobmail.co.za',
+  'executiveplacements.com', 'jobplacements.com', 'talent.com', 'lawtutorsa.co.za', 'google.com'];
+
+var FIELDS = ['firm', 'role', 'city', 'intake', 'to', 'link', 'closing', 'docs', 'focus', 'extra', 'subject', 'note',
+  'status', 'sentAt', 'sentTime', 'threadId', 'source', 'auto', 'told'];
+
+/* ---------- who may use it ---------- */
 
 function me_() { return Session.getEffectiveUser().getEmail().toLowerCase(); }
-function testing_() { return me_() !== PROFILE.email; }
+function allowed_() { var m = me_(); return !!m && (m === PROFILE.email.toLowerCase() || m === PROFILE.testerEmail.toLowerCase()); }
+function guard_() { if (!allowed_()) throw new Error('This account does not have access.'); }
+function testing_() { return me_() !== PROFILE.email.toLowerCase(); }
 function props_() { return PropertiesService.getUserProperties(); }
 
 function doGet() {
   // Asks again if the user left a permission unticked on Google's screen.
-  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
-  return HtmlService.createHtmlOutputFromFile('App').setTitle('Job applications')
+  if (allowed_() && ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  return HtmlService.createHtmlOutputFromFile('App').setTitle('ApplyWell')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 // The page calls this when it opens. The first time, it sets everything up.
 function start() {
-  var me = me_();
-  if (me !== PROFILE.email && me !== PROFILE.testerEmail) return { wrongAccount: me };
+  if (!allowed_()) return { wrongAccount: me_() };
   var lock = LockService.getUserLock();
   lock.waitLock(60000);
-  try { setup_(); } finally { lock.releaseLock(); }
-  return getState();
-}
-
-function setup_() {
-  var p = props_();
-  if (!p.getProperty('folder')) p.setProperty('folder', DriveApp.createFolder(FOLDER).getId());
-  if (!p.getProperty('sheet')) {
-    var ss = SpreadsheetApp.create('Job applications list');
-    var sh = ss.getSheets()[0].setName('Jobs');
-    sh.getRange(1, 1, sh.getMaxRows(), COLS.length).setNumberFormat('@');
-    sh.getRange(1, 1, 1, COLS.length).setValues([COLS]);
-    sh.setFrozenRows(1);
-    DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(p.getProperty('folder')));
-    p.setProperty('sheet', ss.getId());
-  }
-  if (!p.getProperty('seeded')) {
-    if (readAll_().length === 0) FIRST_JOBS.forEach(function (j) { addRow_(j, 'First list'); });
-    p.setProperty('seeded', 'yes');
-  }
-  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'daily'; }))
-    ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(7).create();
-  copyDocs_();
-}
-
-function copyDocs_() {
-  if (!PROFILE.docsFolderId) return;
   try {
-    var from = DriveApp.getFolderById(PROFILE.docsFolderId), to = DriveApp.getFolderById(props_().getProperty('folder'));
-    Object.keys(docs_()).forEach(function (k) {
-      if (docFile_(k)) return;
-      var it = from.getFilesByName(docs_()[k].file);
-      if (it.hasNext()) it.next().makeCopy(docs_()[k].file, to);
-    });
-  } catch (e) { console.warn('Could not copy the shared documents: ' + e.message); }
+    if (!props_().getProperty('seeded')) {
+      FIRST_JOBS.forEach(function (j) { addJob_(j, 'First list'); });
+      props_().setProperty('seeded', 'yes');
+    }
+    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'daily'; }))
+      ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(7).create();
+  } finally { lock.releaseLock(); }
+  return state_();
 }
 
-/* ---------- storage ---------- */
-
-function sheet_() {
-  var id = props_().getProperty('sheet');
-  if (!id) throw new Error('Open the app first.');
-  return SpreadsheetApp.openById(id).getSheetByName('Jobs');
+// Stops the morning check, deletes everything the app stored and moves its Drive folder to the bin.
+function deleteMyData() {
+  guard_();
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  var folder = props_().getProperty('folder');
+  if (folder) { try { Drive.Files.update({ trashed: true }, folder); } catch (e) { log_('folder not binned', e); } }
+  props_().deleteAllProperties();
+  try { ScriptApp.invalidateAuth(); } catch (e) { log_('access not withdrawn', e); }   // Google asks again if they come back
+  return true;
 }
 
-// Stops text from an email or form being treated as a spreadsheet formula.
-function cell_(v) { v = String(v == null ? '' : v); return /^[=+\-@]/.test(v) ? ' ' + v : v; }
+/* ---------- storage: the user's own private script storage ---------- */
 
 function readAll_() {
-  var rows = sheet_().getDataRange().getValues();
-  return rows.slice(1).filter(function (r) { return r[0]; }).map(function (r) {
-    var j = {};
-    COLS.forEach(function (c, i) {
-      j[c] = r[i] instanceof Date ? Utilities.formatDate(r[i], 'Africa/Johannesburg', 'yyyy-MM-dd') : String(r[i] == null ? '' : r[i]);
-    });
+  var all = props_().getProperties();
+  return Object.keys(all).filter(function (k) { return /^job:/.test(k); }).sort().map(function (k) {
+    var j = JSON.parse(all[k]);
+    FIELDS.forEach(function (f) { j[f] = j[f] == null ? '' : String(j[f]); });
+    j.id = k.slice(4);
+    j.letter = all['letter:' + j.id] || '';
     return j;
   });
 }
 
-function addRow_(f, source) {
-  var j = {};
-  COLS.forEach(function (c) { j[c] = f[c] || ''; });
-  j.id = Utilities.getUuid();
-  j.docs = f.docs || 'cv,record';
-  j.focus = f.focus || 'general';
-  j.status = 'todo';
-  j.source = source;
-  j.addedAt = today_();
-  var sh = sheet_(), row = sh.getLastRow() + 1;
-  if (row > sh.getMaxRows()) sh.insertRowAfter(sh.getMaxRows());
-  sh.getRange(row, 1, 1, COLS.length).setNumberFormat('@').setValues([COLS.map(function (c) { return cell_(j[c]); })]);
-  return j.id;
+function save_(j) {
+  var o = {};
+  FIELDS.forEach(function (f) { if (j[f]) o[f] = String(j[f]).slice(0, 600); });
+  props_().setProperty('job:' + j.id, JSON.stringify(o));
 }
 
-function update_(id, changes) {
-  var sh = sheet_(), ids = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
-  for (var i = 1; i < ids.length; i++) {
-    if (String(ids[i][0]) === id) {
-      Object.keys(changes).forEach(function (c) {
-        sh.getRange(i + 1, COLS.indexOf(c) + 1).setNumberFormat('@').setValue(cell_(changes[c]));
-      });
-      SpreadsheetApp.flush();
-      return;
-    }
-  }
-  throw new Error('That job is no longer on the list.');
+function addJob_(f, source) {
+  var p = props_(), n = Number(p.getProperty('count') || 0) + 1, j = {};
+  p.setProperty('count', String(n));
+  FIELDS.forEach(function (c) { j[c] = f[c] || ''; });
+  j.id = ('00000' + n).slice(-6);
+  j.docs = f.docs || 'cv,record'; j.focus = f.focus || 'general'; j.status = 'todo'; j.source = source;
+  save_(j);
 }
 
 function find_(id) {
@@ -141,11 +103,35 @@ function find_(id) {
   return j;
 }
 
-function today_() { return Utilities.formatDate(new Date(), 'Africa/Johannesburg', 'yyyy-MM-dd'); }
+function update_(id, changes) {
+  var j = find_(id);
+  Object.keys(changes).forEach(function (k) { j[k] = changes[k]; });
+  save_(j);
+}
 
-function docFile_(key) {
-  var it = DriveApp.getFolderById(props_().getProperty('folder')).getFilesByName(docs_()[key].file);
-  return it.hasNext() ? it.next() : null;
+function keepLetter_(id, text) { props_().setProperty('letter:' + id, String(text).slice(0, 2900)); }
+function today_() { return Utilities.formatDate(new Date(), 'Africa/Johannesburg', 'yyyy-MM-dd'); }
+function log_(what, e) { console.warn(what + (e ? ' (' + (e.name || 'Error') + ')' : '')); }   // never the message: it can hold personal details
+
+/* ---------- documents: the app can reach only the files it made ---------- */
+
+var docList_ = null;   // built when first needed, because this file may load before Profile.gs
+function docs_() {
+  if (!docList_) {
+    docList_ = {};
+    Object.keys(PROFILE.docs).forEach(function (k) { docList_[k] = { label: PROFILE.docs[k], file: PROFILE.name + ' - ' + PROFILE.docs[k] + '.pdf' }; });
+  }
+  return docList_;
+}
+
+function isDoc_(k) { return Object.prototype.hasOwnProperty.call(docs_(), k); }
+function doc_(k) { var v = props_().getProperty('doc:' + k); return v ? JSON.parse(v) : null; }
+
+function docBlob_(k) {
+  var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(doc_(k).id) + '?alt=media',
+    { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) { props_().deleteProperty('doc:' + k); throw new Error(docs_()[k].label + ' is no longer in your Drive. Add it again under My files.'); }
+  return r.getBlob().setName(docs_()[k].file);
 }
 
 /* ---------- letters ---------- */
@@ -194,18 +180,19 @@ function letterPdf_(text) {
 
 /* ---------- called by the app ---------- */
 
-function getState() {
-  var results = results_(), t = today_();
+function state_() {
+  var results = results_(), jobs = readAll_();
   return {
     person: { first: PROFILE.name.split(' ')[0], name: PROFILE.name }, question: PROFILE.question, fields: PROFILE.fields,
-    results: results, testing: testing_(), today: t, auto: autoOn_(), autoAsked: !!props_().getProperty('auto'),
+    results: results, testing: testing_(), today: today_(), auto: autoOn_(), autoAsked: !!props_().getProperty('auto'),
+    askFirst: PROFILE.askFirst || [], need: PROFILE.need || ['cv'],
     docs: Object.keys(docs_()).map(function (k) {
-      var f = docFile_(k);
-      return { key: k, label: docs_()[k].label, have: !!f, url: f ? f.getUrl() : '' };
+      var d = doc_(k);
+      return { key: k, label: docs_()[k].label, have: !!d, url: d ? d.url : '' };
     }),
-    jobs: readAll_().map(function (j) {
+    jobs: jobs.map(function (j) {
       return {
-        id: j.id, firm: j.firm, role: j.role, city: j.city, intake: j.intake, to: j.to, link: j.link, closing: j.closing,
+        id: j.id, firm: j.firm, role: j.role, city: j.city, to: j.to, link: j.link, closing: j.closing,
         docs: j.docs.split(','), note: j.note, auto: j.auto === 'yes', status: j.status, sentAt: j.sentAt,
         letter: j.letter || letter_(j, results), subject: subject_(j)
       };
@@ -214,47 +201,63 @@ function getState() {
 }
 
 function setResults(v) {
+  guard_();
   if (v !== 'done' && v !== 'waiting') throw new Error('Choose one of the two options.');
   props_().setProperty('results', v);
-  return getState();
+  return state_();
 }
 
-function saveLetter(id, text) { update_(id, { letter: String(text).slice(0, 6000) }); return true; }
+function saveLetter(id, text) { guard_(); find_(id); keepLetter_(id, text); return true; }
 
 function setStatus(id, status) {
+  guard_();
   if (['todo', 'skipped', 'applied'].indexOf(status) < 0) throw new Error('Unknown status.');
-  var now = find_(id).status;
-  if (now === 'sent' || now === 'sending' || now === 'replied') throw new Error('This application has already been emailed.');
+  if (/^(sent|sending|replied)$/.test(find_(id).status)) throw new Error('This application has already been emailed.');
   update_(id, status === 'applied' ? { status: status, sentAt: today_() } : { status: status });
-  return getState();
+  return state_();
 }
+
+function validEmail_(e) { return e.length < 200 && /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(e); }
+function validLink_(u) { return u.length < 600 && /^https?:\/\/[^\s"'<>\\]+$/i.test(u); }
+function line_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max); }
 
 function addJob(f) {
-  var to = String(f.to || '').trim(), link = String(f.link || '').trim();
-  if (!String(f.firm || '').trim()) throw new Error('Type the name of the firm.');
+  guard_();
+  f = f || {};
+  var firm = line_(f.firm, 120), to = line_(f.to, 200), link = line_(f.link, 600), closing = line_(f.closing, 10);
+  if (!firm) throw new Error('Type the name of the employer.');
   if (to && !validEmail_(to)) throw new Error('That email address does not look right.');
-  if (link && !/^https?:\/\//i.test(link)) throw new Error('The link must start with http:// or https://.');
+  if (link && !validLink_(link)) throw new Error('The link must start with http:// or https://.');
   if (!to && !link) throw new Error('Add an email address or a link.');
-  if (f.closing && !/^\d{4}-\d\d-\d\d$/.test(f.closing)) throw new Error('Choose the closing date from the calendar.');
-  addRow_({ firm: String(f.firm).trim().slice(0, 120), role: String(f.role || 'Candidate attorney').trim().slice(0, 120),
-    city: String(f.city || '').trim().slice(0, 80), to: to, link: link, closing: f.closing,
-    focus: PROFILE.strengths[f.focus] ? f.focus : 'general', auto: to ? 'yes' : '' }, 'Added by the user');
-  return getState();
+  if (closing && !/^\d{4}-\d\d-\d\d$/.test(closing)) throw new Error('Choose the closing date from the calendar.');
+  if (readAll_().length >= 400) throw new Error('Your list is full. Remove some jobs first.');
+  addJob_({ firm: firm, role: line_(f.role, 120) || 'Candidate attorney', city: line_(f.city, 80), to: to, link: link, closing: closing,
+    focus: Object.prototype.hasOwnProperty.call(PROFILE.strengths, f.focus) ? f.focus : 'general', auto: to ? 'yes' : '' }, 'Added by the user');
+  return state_();
 }
 
-function validEmail_(e) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(e); }
-
-function uploadDoc(key, base64, type) {
-  if (!docs_()[key]) throw new Error('Unknown document.');
-  if (type !== 'application/pdf') throw new Error('Please choose a PDF file.');
-  var old = docFile_(key);
-  var blob = Utilities.newBlob(Utilities.base64Decode(base64), 'application/pdf', docs_()[key].file);
-  DriveApp.getFolderById(props_().getProperty('folder')).createFile(blob);
-  if (old) old.setName('Replaced ' + today_() + ' - ' + docs_()[key].file);
-  return getState();
+function uploadDoc(key, base64) {
+  guard_();
+  if (!isDoc_(key)) throw new Error('Unknown document.');
+  if (typeof base64 !== 'string' || base64.length > MAX_FILE * 1.4) throw new Error('That file is too big. Choose a PDF under 8 MB.');
+  var bytes = Utilities.base64Decode(base64);
+  if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') throw new Error('Please choose a PDF file.');
+  var p = props_(), folder = p.getProperty('folder');
+  if (!folder) { folder = Drive.Files.create({ name: FOLDER, mimeType: 'application/vnd.google-apps.folder' }).id; p.setProperty('folder', folder); }
+  var made = Drive.Files.create({ name: docs_()[key].file, parents: [folder] }, Utilities.newBlob(bytes, 'application/pdf', docs_()[key].file), { fields: 'id,webViewLink' });
+  var old = doc_(key);
+  p.setProperty('doc:' + key, JSON.stringify({ id: made.id, url: made.webViewLink }));
+  if (old) { try { Drive.Files.update({ trashed: true }, old.id); } catch (e) { log_('old file not binned', e); } }
+  return state_();
 }
 
 function sendApplication(id, letter, docs, again) {
+  guard_();
+  var sent = send_(id, letter, docs, again === true);
+  return sent === 'duplicate' ? { duplicate: true } : { state: state_() };
+}
+
+function send_(id, letter, docs, again) {
   var lock = LockService.getUserLock();
   lock.waitLock(20000);
   try {
@@ -263,28 +266,25 @@ function sendApplication(id, letter, docs, again) {
     if (j.status !== 'todo' && j.status !== 'bounced') throw new Error('This application has already been handled.');
     if (!results_()) throw new Error('First answer the question about your results.');
     if (!validEmail_(j.to)) throw new Error('There is no valid email address for this job.');
-    letter = String(letter || '').trim();
+    letter = String(letter || '').trim().slice(0, 2900);
     if (letter.length < 100) throw new Error('The cover letter is too short.');
-    docs = (docs || []).filter(function (k) { return docs_()[k]; });
-    var files = docs.map(function (k) {
-      var f = docFile_(k);
-      if (!f) throw new Error(docs_()[k].label + ' has not been uploaded.');
-      return f.getBlob().setName(docs_()[k].file);
-    });
-    var sent = all.filter(function (x) { return x.threadId; });
-    if (sent.filter(function (x) { return x.sentAt === today_(); }).length >= MAX_SENDS_PER_DAY)
+    docs = (Array.isArray(docs) ? docs : []).filter(isDoc_);
+    docs.forEach(function (k) { if (!doc_(k)) throw new Error(docs_()[k].label + ' has not been uploaded.'); });
+    var mailed = all.filter(function (x) { return x.sentTime; });
+    if (mailed.filter(function (x) { return x.sentAt === today_(); }).length >= MAX_SENDS_PER_DAY)
       throw new Error('You have sent ' + MAX_SENDS_PER_DAY + ' today. Carry on tomorrow.');
-    if (!again && sent.some(function (x) { return x.id !== id && x.to.toLowerCase() === j.to.toLowerCase(); })) return { duplicate: true };
+    if (!again && mailed.some(function (x) { return x.id !== id && x.to.toLowerCase() === j.to.toLowerCase(); })) return 'duplicate';
 
-    var labels = docs.map(function (k) { return docs_()[k].label; });
-    var draft = GmailApp.createDraft(testing_() ? me_() : j.to, (testing_() ? 'TEST: ' : '') + subject_(j), message_(labels), {
-      name: PROFILE.name, attachments: [letterPdf_(letter)].concat(files) });
-    update_(id, { status: 'sending', letter: letter });
-    var msg;
-    try { msg = draft.send(); } catch (e) { update_(id, { status: 'todo' }); throw e; }
-    update_(id, { status: 'sent', sentAt: today_(), threadId: msg.getThread().getId() });
-    try { copyToUser_(j, letter, labels); } catch (e) { console.warn('Copy to the user failed: ' + e.message); }
-    return { state: getState() };
+    var files = docs.map(docBlob_), labels = docs.map(function (k) { return docs_()[k].label; });
+    keepLetter_(id, letter);
+    update_(id, { status: 'sending' });
+    try {
+      MailApp.sendEmail(testing_() ? me_() : j.to, (testing_() ? 'TEST: ' : '') + line_(subject_(j), 200), message_(labels),
+        { name: PROFILE.name, attachments: [letterPdf_(letter)].concat(files) });
+    } catch (e) { update_(id, { status: 'todo' }); throw e; }
+    update_(id, { status: 'sent', sentAt: today_(), sentTime: Math.floor(Date.now() / 1000) });
+    try { copyToUser_(j, letter, labels); } catch (e) { log_('copy not sent', e); }
+    return 'sent';
   } finally { lock.releaseLock(); }
 }
 
@@ -293,26 +293,24 @@ function sendApplication(id, letter, docs, again) {
 function autoOn_() { return props_().getProperty('auto') === 'on'; }
 
 function setAuto(on) {
+  guard_();
   if (on && !results_()) throw new Error('First answer the question about your results.');
   props_().setProperty('auto', on ? 'on' : 'off');
-  var sent = on ? applyAuto_() : [];
-  var told = on ? tellUser_() : 0;
-  return { state: getState(), sent: sent.length, told: told };
+  var sent = on ? applyAuto_() : 0, told = on ? tellUser_() : 0;
+  return { state: state_(), sent: sent, told: told };
 }
 
-// Sends only jobs marked auto, that are still open, with every needed document uploaded.
+// Sends only jobs marked auto that are still open, with every needed document uploaded and none marked askFirst.
 function applyAuto_() {
-  if (!autoOn_() || !results_()) return [];
-  var t = today_(), done = [];
+  if (!autoOn_() || !results_()) return 0;
+  var t = today_(), n = 0, ask = PROFILE.askFirst || [];
   readAll_().forEach(function (j) {
     if (j.auto !== 'yes' || j.status !== 'todo' || !validEmail_(j.to) || (j.closing && j.closing < t)) return;
     var docs = j.docs.split(',');
-    if (docs.some(function (k) { return !docFile_(k); })) return;
-    try {
-      if (!sendApplication(j.id, j.letter || letter_(j, results_()), docs, false).duplicate) done.push(j.firm);
-    } catch (e) { console.warn(j.firm + ': ' + e.message); }
+    if (docs.some(function (k) { return ask.indexOf(k) >= 0 || !isDoc_(k) || !doc_(k); })) return;
+    try { if (send_(j.id, j.letter || letter_(j, results_()), docs, false) === 'sent') n++; } catch (e) { log_('automatic send failed', e); }
   });
-  return done;
+  return n;
 }
 
 // Emails the user the jobs that the app cannot send by itself: where to apply, why, and the letter as a PDF.
@@ -326,7 +324,7 @@ function tellUser_() {
     var part = jobs.slice(i, i + 10), pdfs = [];
     var text = part.map(function (j, n) {
       var byEmail = validEmail_(j.to), name = /^see advert$/i.test(j.firm) ? j.role : j.firm;
-      var missing = j.docs.split(',').filter(function (k) { return !docFile_(k); }).map(function (k) { return docs_()[k].label; });
+      var missing = j.docs.split(',').filter(function (k) { return isDoc_(k) && !doc_(k); }).map(function (k) { return docs_()[k].label; });
       pdfs.push(letterPdf_(j.letter || letter_(j, results_())).setName((i + n + 1) + ' Cover letter - ' + name.replace(/[^\w\u00C0-\u017F &.-]/g, '').slice(0, 60) + '.pdf'));
       return [(i + n + 1) + '. ' + name.toUpperCase(),
         [name === j.role ? '' : j.role, j.city].filter(String).join(', '),
@@ -336,51 +334,86 @@ function tellUser_() {
         byEmail && missing.length ? 'Upload first: ' + missing.join(', ') : '',
         j.note ? 'Note: ' + j.note : ''].filter(String).join('\n');
     }).join('\n\n');
-    GmailApp.sendEmail(me_(), 'Apply for these yourself: ' + part.length + (part.length === 1 ? ' job' : ' jobs'),
+    MailApp.sendEmail(me_(), 'Apply for these yourself: ' + part.length + (part.length === 1 ? ' job' : ' jobs'),
       'I could not send these for you. Your cover letter for each one is attached, with the same number.\n\n' + text +
-      '\n\nWhen you have applied, mark it in the app:\n' + ScriptApp.getService().getUrl(), { attachments: pdfs });
+      '\n\nStay safe: never pay to apply, and never give a password or bank PIN.\n\nWhen you have applied, mark it in the app:\n' +
+      ScriptApp.getService().getUrl(), { name: 'ApplyWell', attachments: pdfs });
     part.forEach(function (j) { update_(j.id, { told: 'yes' }); });
   }
   return jobs.length;
 }
 
 function copyToUser_(j, letter, labels) {
-  GmailApp.sendEmail(me_(), 'Applied: ' + j.firm + ', ' + j.role,
+  MailApp.sendEmail(me_(), 'Applied: ' + line_(j.firm + ', ' + j.role, 200),
     'Your application was sent to ' + j.firm + ' (' + j.to + ').\n\nAttached: Cover letter' +
     labels.map(function (l) { return ', ' + l; }).join('') +
-    (j.link ? '\n\nThe advert:\n' + j.link : '') + '\n\nThe letter they received:\n\n' + letter);
+    (j.link ? '\n\nThe advert:\n' + j.link : '') + '\n\nThe letter they received:\n\n' + letter, { name: 'ApplyWell' });
 }
 
 /* ---------- every morning ---------- */
 
 function daily() {
-  var added = readAlerts_().concat(readJobPage_()), replies = checkReplies_(), t = today_();
+  guard_();
+  var added = 0, replies = [], t = today_();
+  try { added += readAlerts_(); } catch (e) { log_('alerts not read', e); }
+  try { added += readJobPage_(); } catch (e) { log_('job page not read', e); }
+  try { replies = checkReplies_(); } catch (e) { log_('replies not read', e); }
+  tidy_();
   applyAuto_();
-  if (tellUser_()) added = [];   // that email already lists the new posts
+  if (tellUser_()) added = 0;   // that email already lists the new posts
   var soonDate = Utilities.formatDate(new Date(Date.now() + 3 * 864e5), 'Africa/Johannesburg', 'yyyy-MM-dd');
   var soon = readAll_().filter(function (j) { return j.status === 'todo' && j.closing && j.closing >= t && j.closing <= soonDate; });
-  if (!added.length && !replies.length && !soon.length) return;
+  if (!added && !replies.length && !soon.length) return;
   var out = [];
   if (replies.length) out.push('Firms that answered:\n' + replies.join('\n'));
   if (soon.length) out.push('Closing in the next three days:\n' + soon.map(function (j) { return j.firm + ', ' + j.city + ' (' + j.closing + ')'; }).join('\n'));
-  if (added.length) out.push('New posts to look at: ' + added.length);
+  if (added) out.push('New posts to look at: ' + added);
   out.push('Open your list:\n' + ScriptApp.getService().getUrl());
-  GmailApp.sendEmail(me_(), 'Your job applications today', out.join('\n\n'));
+  MailApp.sendEmail(me_(), 'Your job applications today', out.join('\n\n'), { name: 'ApplyWell' });
+}
+
+// Deletes jobs that closed over 60 days ago and were never applied for.
+function tidy_() {
+  var old = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'Africa/Johannesburg', 'yyyy-MM-dd');
+  readAll_().forEach(function (j) {
+    if (/^(todo|skipped)$/.test(j.status) && j.closing && j.closing < old) { props_().deleteProperty('job:' + j.id); props_().deleteProperty('letter:' + j.id); }
+  });
+}
+
+function site_(host, sites) { host = host.toLowerCase(); return sites.some(function (s) { return host === s || host.slice(-s.length - 1) === '.' + s; }); }
+function header_(m, name) {
+  var h = ((m.payload && m.payload.headers) || []).filter(function (x) { return x.name.toLowerCase() === name; })[0];
+  return h ? h.value : '';
+}
+
+// True only if the email names a known job site as sender and Google confirmed that it came from there.
+function genuine_(m) {
+  var from = (header_(m, 'from').match(/@([a-z0-9.-]+)>?\s*$/i) || [])[1] || '';
+  var auth = header_(m, 'authentication-results');   // the first one is Google's own
+  return site_(from, ALERT_SITES) && /^\s*mx\.google\.com;/i.test(auth) && /\bdmarc=pass\b/i.test(auth);
+}
+
+function html_(part) {
+  if (!part) return '';
+  if (part.mimeType === 'text/html' && part.body && part.body.data) {
+    var d = part.body.data;
+    return Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d).getDataAsString();
+  }
+  return (part.parts || []).map(html_).join(' ');
 }
 
 function readAlerts_() {
-  var seen = {}, added = [];
+  var seen = {}, added = 0;
   readAll_().forEach(function (j) { seen[key_(j.role, j.note)] = 1; });
-  GmailApp.search('newer_than:2d from:(' + ALERT_SENDERS.join(' OR ') + ')', 0, 40).forEach(function (th) {
-    th.getMessages().forEach(function (m) {
-      if (Date.now() - m.getDate().getTime() > 2 * 864e5) return;
-      findJobs_(m.getBody()).forEach(function (f) {
-        var k = key_(f.role, f.note);
-        if (seen[k] || added.length >= MAX_NEW_PER_RUN) return;
-        seen[k] = 1;
-        addRow_(f, 'Job alert');
-        added.push(f.role);
-      });
+  var list = Gmail.Users.Messages.list('me', { q: 'newer_than:2d from:(' + ALERT_SITES.join(' OR ') + ')', maxResults: 30 }).messages || [];
+  list.forEach(function (x) {
+    var m = Gmail.Users.Messages.get('me', x.id, { format: 'full' });
+    if (!genuine_(m)) return;
+    findJobs_(html_(m.payload).slice(0, 400000)).forEach(function (f) {
+      var k = key_(f.role, f.note);
+      if (seen[k] || added >= MAX_NEW_PER_RUN) return;
+      seen[k] = 1; added++;
+      addJob_(f, 'Job alert');
     });
   });
   return added;
@@ -388,21 +421,16 @@ function readAlerts_() {
 
 // Reads the public list of candidate attorney posts once a day. If the site refuses, it is skipped.
 function readJobPage_() {
-  var added = [], seen = {};
-  try {
-    var r = UrlFetchApp.fetch(JOB_PAGE, { muteHttpExceptions: true });
-    if (r.getResponseCode() !== 200) { console.warn('Job page answered ' + r.getResponseCode()); return added; }
-    readAll_().forEach(function (j) { seen[j.link.replace(/\/+$/, '')] = 1; });
-    var re = /href\s*=\s*["'](https:\/\/lawtutorsa\.co\.za\/job\/([a-z0-9-]+))\/?["']/gi, m, html = r.getContentText();
-    while ((m = re.exec(html)) && added.length < MAX_NEW_PER_RUN) {
-      if (seen[m[1]] || !PROFILE.search.always.test(m[2].replace(/-/g, ' '))) continue;
-      seen[m[1]] = 1;
-      var name = m[2].replace(/-/g, ' ');
-      name = name.charAt(0).toUpperCase() + name.slice(1);
-      addRow_({ firm: 'See advert', role: name.slice(0, 120), link: m[1] + '/', focus: 'general', note: 'New on Law Tutor SA.' }, 'Law Tutor SA');
-      added.push(name);
-    }
-  } catch (e) { console.warn('Job page: ' + e.message); }
+  var added = 0, seen = {}, r = UrlFetchApp.fetch(JOB_PAGE, { muteHttpExceptions: true, followRedirects: false });
+  if (r.getResponseCode() !== 200) { log_('job page answered ' + r.getResponseCode()); return 0; }
+  readAll_().forEach(function (j) { seen[j.link.replace(/\/+$/, '')] = 1; });
+  var re = /href\s*=\s*["'](https:\/\/lawtutorsa\.co\.za\/job\/([a-z0-9-]{3,150}))\/?["']/gi, m, html = r.getContentText().slice(0, 2e6);
+  while ((m = re.exec(html)) && added < MAX_NEW_PER_RUN) {
+    var name = m[2].replace(/-/g, ' ');
+    if (seen[m[1]] || !PROFILE.search.always.test(name)) continue;
+    seen[m[1]] = 1; added++;
+    addJob_({ firm: 'See advert', role: (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, 120), link: m[1] + '/', note: 'New on Law Tutor SA.' }, 'Law Tutor SA');
+  }
   return added;
 }
 
@@ -419,11 +447,12 @@ function findJobs_(html) {
   var out = [], re = /<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, m;
   while ((m = re.exec(html))) {
     var title = text_(m[2]), link = m[1].replace(/&amp;/g, '&');
-    if (title.length < 5 || title.length > 140 || !/^https?:\/\//i.test(link)) continue;
+    if (title.length < 5 || title.length > 140 || !validLink_(link)) continue;
     if (/unsubscribe|view all|see all|more jobs|privacy/i.test(title)) continue;
     if (!PROFILE.search.always.test(title) && (!PROFILE.search.words.test(title) || PROFILE.search.never.test(title))) continue;
     var g = link.match(/^https?:\/\/(?:www\.)?google\.[^\/]+\/url\?.*?\burl=([^&]+)/i);
-    if (g) { try { link = decodeURIComponent(g[1]); } catch (e) { continue; } if (!/^https?:\/\//i.test(link)) continue; }
+    if (g) { try { link = decodeURIComponent(g[1]); } catch (e) { continue; } }
+    if (!/^https:/i.test(link) || !validLink_(link)) continue;
     var rest = html.slice(re.lastIndex, re.lastIndex + 1500).split(/<a\b/i)[0].replace(/<[^>]*$/, '');
     out.push({ firm: 'See advert', role: title, link: link, focus: 'general',
       note: text_(rest).slice(0, 140) || 'From a job alert.' });
@@ -431,14 +460,18 @@ function findJobs_(html) {
   return out;
 }
 
+// Looks only at the threads of applications this app sent, and only at who wrote in them.
 function checkReplies_() {
   var out = [], me = me_();
   readAll_().forEach(function (j) {
-    if (j.status !== 'sent' || !j.threadId) return;
-    var th;
-    try { th = GmailApp.getThreadById(j.threadId); } catch (e) { return; }
-    if (!th) return;
-    var others = th.getMessages().map(function (m) { return m.getFrom().toLowerCase(); }).filter(function (f) { return f.indexOf(me) < 0; });
+    if (j.status !== 'sent' || !j.sentTime || Date.now() / 1000 - j.sentTime > 90 * 86400) return;
+    if (!j.threadId) {
+      var hit = (Gmail.Users.Messages.list('me', { q: 'in:sent to:' + (testing_() ? me : j.to) + ' after:' + (j.sentTime - 120) + ' before:' + (Number(j.sentTime) + 120), maxResults: 1 }).messages || [])[0];
+      if (!hit) return;
+      update_(j.id, { threadId: hit.threadId }); j.threadId = hit.threadId;
+    }
+    var th = Gmail.Users.Threads.get('me', j.threadId, { format: 'metadata', metadataHeaders: ['From'] });
+    var others = (th.messages || []).map(function (m) { return header_(m, 'from').toLowerCase(); }).filter(function (f) { return f && f.indexOf(me) < 0; });
     if (!others.length) return;
     var bounced = others.every(function (f) { return /mailer-daemon|postmaster/.test(f); });
     update_(j.id, { status: bounced ? 'bounced' : 'replied' });

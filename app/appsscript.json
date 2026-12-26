@@ -1,14 +1,24 @@
 {
   "timeZone": "Africa/Johannesburg",
   "runtimeVersion": "V8",
-  "exceptionLogging": "STACKDRIVER",
+  "exceptionLogging": "NONE",
   "webapp": { "executeAs": "USER_ACCESSING", "access": "ANYONE" },
+  "dependencies": {
+    "enabledAdvancedServices": [
+      { "userSymbol": "Gmail", "serviceId": "gmail", "version": "v1" },
+      { "userSymbol": "Drive", "serviceId": "drive", "version": "v3" }
+    ]
+  },
   "oauthScopes": [
-    "https://mail.google.com/",
-    "https://www.googleapis.com/auth/drive",
-    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/script.send_mail",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/drive.file",
     "https://www.googleapis.com/auth/script.scriptapp",
     "https://www.googleapis.com/auth/script.external_request",
     "https://www.googleapis.com/auth/userinfo.email"
+  ],
+  "urlFetchWhitelist": [
+    "https://lawtutorsa.co.za/job-category/",
+    "https://www.googleapis.com/drive/v3/files/"
   ]
 }

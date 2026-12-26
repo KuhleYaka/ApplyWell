@@ -5,10 +5,6 @@ var PROFILE = {
   // Your own account, for testing. In test mode every application goes to this address, never to an employer.
   testerEmail: 'developer.example@gmail.com',
 
-  // The ID of your Drive folder with the documents, shared with the user as Viewer.
-  // They are copied into the user's own Drive the first time the app opens.
-  docsFolderId: '',
-
   name: 'Thandi Example',
   fullName: 'Thandi Grace Example',
   phone: '000 000 0000',
@@ -38,6 +34,9 @@ var PROFILE = {
 
   // Files are named "<name> - <label>.pdf".
   docs: { cv: 'CV', record: 'Academic record', degree: 'Degree certificate', reference: 'Reference', matric: 'Matric certificate', id: 'Certified ID copy' },
+
+  need: ['cv', 'record'],       // asked for at the start
+  askFirst: ['id', 'matric', 'degree'], // never sent by automatic mode, only when the user presses Send
 
   search: {
     always: /candidate attorney|articles of clerkship|legal (intern|graduate)/i,   // titles to add every time
