@@ -424,6 +424,7 @@ function readJobPage_() {
   var added = 0, seen = {}, r = UrlFetchApp.fetch(JOB_PAGE, { muteHttpExceptions: true, followRedirects: false });
   if (r.getResponseCode() !== 200) { log_('job page answered ' + r.getResponseCode()); return 0; }
   readAll_().forEach(function (j) { seen[j.link.replace(/\/+$/, '')] = 1; });
+  FIRST_JOBS.forEach(function (j) { if (j.also) seen[j.also.replace(/\/+$/, '')] = 1; });   // the same post under another address
   var re = /href\s*=\s*["'](https:\/\/lawtutorsa\.co\.za\/job\/([a-z0-9-]{3,150}))\/?["']/gi, m, html = r.getContentText().slice(0, 2e6);
   while ((m = re.exec(html)) && added < MAX_NEW_PER_RUN) {
     var name = m[2].replace(/-/g, ' ');

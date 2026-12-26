@@ -25,7 +25,7 @@ cpSync(at('local.js'), new URL('local.js', site)); cpSync(at('icon.png'), new UR
 writeFileSync(new URL('manifest.json', site), JSON.stringify({ name: 'ApplyWell', short_name: 'ApplyWell', start_url: '.', display: 'standalone', background_color: '#ffffff', theme_color: '#14284b', icons: [{ src: 'icon.png', sizes: '512x512', type: 'image/png' }] }));
 
 // Jobs: the starting list, plus new posts from the public page. If that page refuses, the starting list is used alone.
-const jobs = JSON.parse(readFileSync(at('jobs.json'), 'utf8')), seen = new Set(jobs.map(j => j.link));
+const jobs = JSON.parse(readFileSync(at('jobs.json'), 'utf8')), seen = new Set(jobs.flatMap(j => [j.link, j.also]))   // also: the same post under another address;
 if (process.argv.includes('--fetch')) try {
   const r = await fetch('https://lawtutorsa.co.za/job-category/candidate-attorney/', { signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error('answered ' + r.status);

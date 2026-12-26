@@ -1,6 +1,6 @@
 /** Copy to Jobs.gs. The first jobs on the list, loaded once. These employers are invented. */
 var FIRST_JOBS = [
-  { firm: 'Willow Law Clinic', role: 'Candidate attorney', city: 'Pretoria', intake: '2027', link: 'https://example.com/willow', closing: '2099-01-10' },
+  { firm: 'Willow Law Clinic', role: 'Candidate attorney', city: 'Pretoria', intake: '2027', link: 'https://example.com/willow', also: 'https://lawtutorsa.co.za/job/candidate-attorney-willow/', closing: '2099-01-10' },
   { firm: 'Birch Attorneys', role: 'Candidate attorney', city: 'Alberton', intake: '2027', to: 'jobs@birch.example.com', link: 'https://example.com/birch', closing: '2099-01-15', docs: 'cv,record,matric,id', note: 'They want fluent English and Afrikaans.' },
   // auto: 'yes' lets automatic mode send this one without asking. Leave it out when the user must check something first.
   { firm: 'Harbour & Lane', auto: 'yes', role: 'Candidate attorney', city: 'Pretoria', to: 'careers@harbour.example.com', link: 'https://example.com/harbour', docs: 'cv', focus: 'commercial' },

@@ -77,7 +77,7 @@ const told = mail.filter(m => /^Apply for these/.test(m.s)); assert.equal(told.l
 mail = []; ctx.addJob({ firm: 'New Firm', to: 'a@new.co.za' }); ctx.daily(); ctx.daily(); assert.equal(out().length, 1); assert(!mail.some(m => /^Apply for these/.test(m.s)));
 
 // 8. The job page adds new posts once and ignores other links.
-page = { c: 200, h: ['candidate-attorney-new-firm', 'candidate-attorney-new-firm', 'legal-secretary'].map(l => `<a href="https://lawtutorsa.co.za/job/${l}/">`).join('') + '<a href="https://evil.com/job/candidate-attorney-x/">' };
+page = { c: 200, h: ['candidate-attorney-willow', 'candidate-attorney-new-firm', 'candidate-attorney-new-firm', 'legal-secretary'].map(l => `<a href="https://lawtutorsa.co.za/job/${l}/">`).join('') + '<a href="https://evil.com/job/candidate-attorney-x/">' };
 before = ctx.start().jobs.length; ctx.daily(); ctx.daily(); assert.equal(ctx.start().jobs.length, before + 1);
 
 // 9. A file deleted in Drive is noticed. Logs hold no personal details.
