@@ -1,5 +1,14 @@
 # Security
 
+## Web version
+
+- Details, documents and letters stay in the browser on the user's phone. There is no server and no login.
+- The page's security policy makes the browser refuse to send data to any other address. It loads no outside code or fonts.
+- Anyone who can unlock the phone can open it. Users should set a passcode.
+- Whoever controls the GitHub account can change the page. Use two-factor authentication.
+
+# Gmail version
+
 ## What the app can reach
 
 | Access | Why | What it cannot do |
