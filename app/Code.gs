@@ -21,7 +21,8 @@ var JOB_PAGE = 'https://lawtutorsa.co.za/job-category/candidate-attorney/';
 
 // Job alert emails that the morning check reads. Each must come from the site itself.
 var ALERT_SITES = ['pnet.co.za', 'indeed.com', 'linkedin.com', 'careers24.com', 'jobmail.co.za',
-  'executiveplacements.com', 'jobplacements.com', 'talent.com', 'lawtutorsa.co.za', 'google.com'];
+  'executiveplacements.com', 'jobplacements.com', 'talent.com', 'lawtutorsa.co.za'];
+var GOOGLE_ALERTS = 'googlealerts-noreply@google.com';
 
 var FIELDS = ['firm', 'role', 'city', 'intake', 'to', 'link', 'closing', 'docs', 'focus', 'extra', 'subject', 'note',
   'status', 'sentAt', 'sentTime', 'threadId', 'source', 'auto', 'told'];
@@ -32,11 +33,15 @@ function me_() { return Session.getEffectiveUser().getEmail().toLowerCase(); }
 function allowed_() { var m = me_(); return !!m && (m === PROFILE.email.toLowerCase() || m === PROFILE.testerEmail.toLowerCase()); }
 function guard_() { if (!allowed_()) throw new Error('This account does not have access.'); }
 function testing_() { return me_() !== PROFILE.email.toLowerCase(); }
+function appUrl_() { return props_().getProperty('url') || ScriptApp.getService().getUrl(); }
 function props_() { return PropertiesService.getUserProperties(); }
 
 function doGet() {
   // Asks again if the user left a permission unticked on Google's screen.
   if (allowed_() && ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  // Remembered for the emails: outside the web app, Google gives an address that only the developer can open.
+  var url = ScriptApp.getService().getUrl();
+  if (allowed_() && /\/exec$/.test(url)) props_().setProperty('url', url);
   return HtmlService.createHtmlOutputFromFile('App').setTitle('ApplyWell')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -337,7 +342,7 @@ function tellUser_() {
     MailApp.sendEmail(me_(), 'Apply for these yourself: ' + part.length + (part.length === 1 ? ' job' : ' jobs'),
       'I could not send these for you. Your cover letter for each one is attached, with the same number.\n\n' + text +
       '\n\nStay safe: never pay to apply, and never give a password or bank PIN.\n\nWhen you have applied, mark it in the app:\n' +
-      ScriptApp.getService().getUrl(), { name: 'ApplyWell', attachments: pdfs });
+      appUrl_(), { name: 'ApplyWell', attachments: pdfs });
     part.forEach(function (j) { update_(j.id, { told: 'yes' }); });
   }
   return jobs.length;
@@ -345,7 +350,7 @@ function tellUser_() {
 
 function copyToUser_(j, letter, labels) {
   MailApp.sendEmail(me_(), 'Applied: ' + line_(j.firm + ', ' + j.role, 200),
-    'Your application was sent to ' + j.firm + ' (' + j.to + ').\n\nAttached: Cover letter' +
+    (testing_() ? 'TEST: this went to you, not to ' : 'Your application was sent to ') + j.firm + ' (' + j.to + ').\n\nAttached: Cover letter' +
     labels.map(function (l) { return ', ' + l; }).join('') +
     (j.link ? '\n\nThe advert:\n' + j.link : '') + '\n\nThe letter they received:\n\n' + letter, { name: 'ApplyWell' });
 }
@@ -368,7 +373,7 @@ function daily() {
   if (replies.length) out.push('Firms that answered:\n' + replies.join('\n'));
   if (soon.length) out.push('Closing in the next three days:\n' + soon.map(function (j) { return j.firm + ', ' + j.city + ' (' + j.closing + ')'; }).join('\n'));
   if (added) out.push('New posts to look at: ' + added);
-  out.push('Open your list:\n' + ScriptApp.getService().getUrl());
+  out.push('Open your list:\n' + appUrl_());
   MailApp.sendEmail(me_(), 'Your job applications today', out.join('\n\n'), { name: 'ApplyWell' });
 }
 
@@ -390,7 +395,8 @@ function header_(m, name) {
 function genuine_(m) {
   var from = (header_(m, 'from').match(/@([a-z0-9.-]+)>?\s*$/i) || [])[1] || '';
   var auth = header_(m, 'authentication-results');   // the first one is Google's own
-  return site_(from, ALERT_SITES) && /^\s*mx\.google\.com;/i.test(auth) && /\bdmarc=pass\b/i.test(auth);
+  var known = site_(from, ALERT_SITES) || new RegExp('(^|<)' + GOOGLE_ALERTS.replace('.', '\\.') + '>?\\s*$', 'i').test(header_(m, 'from'));
+  return known && /^\s*mx\.google\.com;/i.test(auth) && /\bdmarc=pass\b/i.test(auth);
 }
 
 function html_(part) {
@@ -405,7 +411,7 @@ function html_(part) {
 function readAlerts_() {
   var seen = {}, added = 0;
   readAll_().forEach(function (j) { seen[key_(j.role, j.note)] = 1; });
-  var list = Gmail.Users.Messages.list('me', { q: 'newer_than:2d from:(' + ALERT_SITES.join(' OR ') + ')', maxResults: 30 }).messages || [];
+  var list = Gmail.Users.Messages.list('me', { q: 'newer_than:2d from:(' + ALERT_SITES.concat(GOOGLE_ALERTS).join(' OR ') + ')', maxResults: 30 }).messages || [];
   list.forEach(function (x) {
     var m = Gmail.Users.Messages.get('me', x.id, { format: 'full' });
     if (!genuine_(m)) return;

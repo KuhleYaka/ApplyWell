@@ -2,7 +2,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
 const APP = process.env.APP || path.join(__dirname, '../app'), REAL = !!process.env.REAL;
 const USER = REAL ? process.env.REAL : 'thandi.example@gmail.com', DEV = REAL ? process.env.DEV : 'developer.example@gmail.com';
-let me = USER, props = {}, triggers = [], mail = [], drive = {}, inbox = [], threads = {}, page = { c: 403, h: '' }, n = 0, failSend = false, logs = [];
+let web = false, me = USER, props = {}, triggers = [], mail = [], drive = {}, inbox = [], threads = {}, page = { c: 403, h: '' }, n = 0, failSend = false, logs = [];
 const blob = (d, t, name) => ({ d, t, name, getAs() { return this; }, setName(x) { this.name = x; return this; }, getBytes: () => d, getDataAsString: () => String(d) });
 const ctx = {
   console: { log() {}, warn: x => logs.push(String(x)) }, Date, encodeURIComponent, decodeURIComponent,
@@ -12,9 +12,10 @@ const ctx = {
     setProperty: (k, v) => { assert(Buffer.byteLength(v) <= 9000, 'property over 9 KB'); p[k] = v; } }; } },
   LockService: { getUserLock: () => ({ waitLock() {}, releaseLock() {} }) },
   ScriptApp: { getProjectTriggers: () => triggers.slice(), deleteTrigger: t => { triggers = triggers.filter(x => x !== t); }, getOAuthToken: () => 'token', invalidateAuth() {},
-    newTrigger: f => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, create() { triggers.push({ getHandlerFunction: () => f }); } }), getService: () => ({ getUrl: () => 'https://script.google.com/app' }) },
+    newTrigger: f => ({ timeBased() { return this; }, everyDays() { return this; }, atHour() { return this; }, create() { triggers.push({ getHandlerFunction: () => f }); } }), getService: () => ({ getUrl: () => web ? 'https://script.google.com/s/1/exec' : 'https://script.google.com/s/2/dev' }) },
   Utilities: { formatDate: (d, z, f) => f === 'yyyy-MM-dd' ? new Date(+d + 72e5).toISOString().slice(0, 10) : '26 December 2026', newBlob: blob, base64Decode: x => [...Buffer.from(x, 'base64')], base64DecodeWebSafe: x => Buffer.from(x, 'base64url').toString() },
   Drive: { Files: { create: (f, b) => { const id = 'd' + ++n; drive[id] = { ...f, b }; return { id, webViewLink: 'https://drive.google.com/' + id }; }, update: (f, id) => Object.assign(drive[id], f) } },
+  HtmlService: { XFrameOptionsMode: {}, createHtmlOutputFromFile: () => ({ setTitle() { return this; }, setXFrameOptionsMode() { return this; }, addMetaTag() { return this; } }) },
   UrlFetchApp: { fetch: u => { const d = u.match(/files\/(\w+)\?alt=media$/); if (d) return { getResponseCode: () => drive[d[1]] && !drive[d[1]].trashed ? 200 : 404, getBlob: () => blob('pdf', 'application/pdf', 'x') };
     assert(u.startsWith('https://lawtutorsa.co.za/')); return { getResponseCode: () => page.c, getContentText: () => page.h }; } },
   MailApp: { sendEmail: (to, s, b, o) => { if (failSend) throw new Error('quota for ' + to); assert(!/[\r\n]/.test(to + s)); mail.push({ to, s, b, files: (o.attachments || []).map(a => a.name), o }); } },
@@ -41,7 +42,7 @@ if (!REAL) { me = DEV; ctx.start(); ctx.setResults('waiting'); ctx.uploadDoc('cv
 mail = []; triggers = []; drive = {}; me = USER;
 
 // 3. Setup happens once.
-let s = ctx.start(); const total = s.jobs.length; s = ctx.start(); assert.equal(s.jobs.length, total); assert.equal(triggers.length, 1); assert(total > 5);
+web = true; ctx.doGet(); web = false; let s = ctx.start(); const total = s.jobs.length; s = ctx.start(); assert.equal(s.jobs.length, total); assert.equal(triggers.length, 1); assert(total > 5);
 if (!REAL) {
 // 4. Sending: guarded, once only, limited, and safe when it fails.
 let h = job('Harbour'); assert.throws(() => ctx.sendApplication(h.id, h.letter, ['cv']), /results/); ctx.setResults('waiting'); h = job('Harbour'); assert(/waiting for my final results/.test(h.letter));
@@ -64,16 +65,17 @@ const msg = (from, auth, html) => ({ payload: { mimeType: 'multipart/alternative
 const ok = 'mx.google.com; dkim=pass; dmarc=pass (p=REJECT)', a = (u, t) => `<a href="${u}">${t}</a> Firm ${t} `;
 inbox = [msg('PNet <jobs@mail.pnet.co.za>', ok, a('https://pnet.co.za/1?a=1&amp;b=2', 'Candidate Attorney') + a('http://pnet.co.za/2', 'Legal Intern') + a('https://pnet.co.za/3', 'Senior Attorney 5 years') + a('https://pnet.co.za/4', 'BCom Graduate') + a('https://pnet.co.za/5', 'Chef')),
   msg('PNet <jobs@pnet.co.za>', 'mx.google.com; dmarc=fail', a('https://evil.com/1', 'Candidate Attorney fake')), msg('PNet <jobs@pnet.co.za.evil.com>', ok, a('https://evil.com/2', 'Candidate Attorney fake')),
-  msg('"jobs@pnet.co.za" <x@evil.com>', ok, a('https://evil.com/3', 'Candidate Attorney fake')), msg('PNet <jobs@pnet.co.za>', 'evil.com; dmarc=pass', a('https://evil.com/4', 'Candidate Attorney fake'))];
+  msg('"jobs@pnet.co.za" <x@evil.com>', ok, a('https://evil.com/3', 'Candidate Attorney fake')), msg('PNet <jobs@pnet.co.za>', 'evil.com; dmarc=pass', a('https://evil.com/4', 'Candidate Attorney fake')),
+  msg('Google <no-reply@accounts.google.com>', ok, a('https://google.com/legal', 'Legal notices')), msg('Google Alerts <googlealerts-noreply@google.com>', ok, a('https://www.google.com/url?rct=j&amp;url=https%3A%2F%2Ffirm.co.za%2Fpost&amp;ct=ga', 'Law graduate post'))];
 threads['t:careers@harbour.example.com'] = [USER, 'HR <hr@harbour.example.com>'];
 let before = ctx.start().jobs.length; ctx.daily(); let added = ctx.start().jobs.slice(before);
-assert.deepEqual(added.map(j => j.link), ['https://pnet.co.za/1?a=1&b=2', 'https://pnet.co.za/4']); assert(added.every(j => !j.to && !j.auto)); assert.equal(job('Harbour').status, 'replied');
-ctx.daily(); assert.equal(ctx.start().jobs.length, before + 2);
+assert.deepEqual(added.map(j => j.link), ['https://pnet.co.za/1?a=1&b=2', 'https://pnet.co.za/4', 'https://firm.co.za/post']); assert(added.every(j => !j.to && !j.auto)); assert.equal(job('Harbour').status, 'replied');
+ctx.daily(); assert.equal(ctx.start().jobs.length, before + 3);
 
 // 7. Automatic mode: only marked jobs, never askFirst documents, each told once.
 mail = []; ctx.addJob({ firm: 'Needs ID', to: 'id@needs.co.za' }); const id = ctx.start().jobs.at(-1).id; const raw = JSON.parse(props[me]['job:' + id]); raw.docs = 'cv,id'; props[me]['job:' + id] = JSON.stringify(raw);
 let r = ctx.setAuto(true); assert.equal(r.sent, 1); assert.deepEqual(out().map(m => m.to), ['articles@stone.example.com']); assert(mail.every(m => !/ID copy/.test(m.files.join()) )); assert.equal(job('Birch').status, 'todo');
-const told = mail.filter(m => /^Apply for these/.test(m.s)); assert.equal(told.length, Math.ceil(r.told / 10)); assert(told.every(m => m.to === USER && m.files.length <= 10));
+const told = mail.filter(m => /^Apply for these/.test(m.s)); assert.equal(told.length, Math.ceil(r.told / 10)); assert(told.every(m => /\/s\/1\/exec$/.test(m.b)), 'emails link to the live app'); assert(told.every(m => m.to === USER && m.files.length <= 10));
 mail = []; ctx.addJob({ firm: 'New Firm', to: 'a@new.co.za' }); ctx.daily(); ctx.daily(); assert.equal(out().length, 1); assert(!mail.some(m => /^Apply for these/.test(m.s)));
 
 // 8. The job page adds new posts once and ignores other links.
