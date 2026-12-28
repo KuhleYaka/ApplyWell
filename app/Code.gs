@@ -27,7 +27,7 @@ var ALERT_SITES = ['pnet.co.za', 'indeed.com', 'linkedin.com', 'careers24.com', 
 var GOOGLE_ALERTS = 'googlealerts-noreply@google.com';
 
 var FIELDS = ['firm', 'role', 'city', 'intake', 'to', 'link', 'closing', 'docs', 'focus', 'extra', 'subject', 'note',
-  'status', 'sentAt', 'sentTime', 'threadId', 'source', 'auto', 'told', 'added'];
+  'status', 'sentAt', 'sentTime', 'threadId', 'source', 'auto', 'told', 'added', 'read'];
 
 /* ---------- who may use it ---------- */
 
@@ -427,7 +427,7 @@ function html_(part) {
 
 function readAlerts_() {
   var seen = {}, added = 0;
-  readAll_().forEach(function (j) { seen[PROFILE.boards ? same_(j.firm, j.role) : key_(j.role, j.note)] = 1; });
+  readAll_().forEach(function (j) { if (j.link) seen[j.link] = 1; seen[PROFILE.boards ? same_(j.firm, j.role) : key_(j.role, j.note)] = 1; });
   var list = Gmail.Users.Messages.list('me', { q: 'newer_than:2d from:(' + ALERT_SITES.concat(GOOGLE_ALERTS).join(' OR ') + ')', maxResults: 30 }).messages || [];
   list.forEach(function (x) {
     var m = Gmail.Users.Messages.get('me', x.id, { format: 'full' });
@@ -435,8 +435,8 @@ function readAlerts_() {
     findJobs_(html_(m.payload).slice(0, 400000)).forEach(function (f) {
       if (PROFILE.boards) { split_(f); if (!near_(f.role + ' ' + f.city + ' ' + f.note)) return; f.focus = focus_(f.role); }
       var k = PROFILE.boards ? same_(f.firm, f.role) : key_(f.role, f.note);
-      if (seen[k] || added >= MAX_NEW_PER_RUN) return;
-      seen[k] = 1; added++;
+      if (seen[k] || seen[f.link] || added >= MAX_NEW_PER_RUN) return;
+      seen[k] = seen[f.link] = 1; added++;
       addJob_(f, 'Job alert');
     });
   });
@@ -476,11 +476,12 @@ function split_(f) {
 
 function readBoards_() {
   var added = 0, links = {}, posts = {}, firms = {};
+  FIRST_JOBS.forEach(function (j) { if (j.also) links[j.also.replace(/\/+$/, '')] = 1; });   // the same post under another address
   readAll_().forEach(function (j) { links[j.link.replace(/\/+$/, '')] = 1; posts[same_(j.firm, j.role)] = 1; });
   PROFILE.boards.forEach(function (b) {
     var n = 0;
     try {
-      (b.kind === 'himalayas' ? himalayas_(b) : b.kind === 'hn' ? hiringThread_(b, links) : jobMail_(b, links)).forEach(function (f) {
+      (b.kind === 'himalayas' ? himalayas_(b) : b.kind === 'hn' ? hiringThread_(b, links) : b.kind === 'lawtutor' ? lawTutor_(b, links) : jobMail_(b, links)).forEach(function (f) {
         var k = same_(f.firm, f.role), firm = f.firm.toLowerCase();
         if (n >= (b.most || 5) || links[f.link] || posts[k] || (firms[firm] || 0) >= 2 || !validLink_(f.link)) return;
         links[f.link] = posts[k] = 1; firms[firm] = (firms[firm] || 0) + 1; n++; added++;
@@ -557,6 +558,40 @@ function himalayas_(b) {
   }).map(function (x) {
     return { firm: line_(x.companyName, 120), role: line_(x.title, 120), city: 'Remote', link: String(x.guid || x.applicationLink).split('?')[0], note: '' };
   });
+}
+
+// Law Tutor SA: new adverts, and adverts already on the list whose details have not been read yet.
+function lawTutor_(b, links) {
+  var html = get_(b.url), re = /href\s*=\s*["'](https:\/\/lawtutorsa\.co\.za\/job\/([a-z0-9-]{3,150}))\/?["']/gi, m, out = [], tried = {}, n = 0;
+  readAll_().forEach(function (j) {
+    if (n >= 15 || j.status !== 'todo' || j.to || j.read || !/^https:\/\/lawtutorsa\.co\.za\/job\/[a-z0-9-]+\/?$/i.test(j.link)) return;
+    n++; var f = advert_(b, j.link.replace(/\/+$/, '')), c = { read: 'yes' }; if (!f) return;
+    if (j.firm === 'See advert') { c.firm = f.firm; c.role = f.role; c.city = f.city; c.note = ''; }
+    if (!j.closing) c.closing = f.closing;
+    if (f.to) { c.to = f.to; c.auto = PROFILE.sendFound && !f.ask && !FREE_MAIL.test(f.to) ? 'yes' : ''; if (f.ask && !j.note) c.note = f.ask; if (!c.auto) c.told = ''; }
+    update_(j.id, c);
+  });
+  while ((m = re.exec(html)) && n < 15) {
+    if (links[m[1]] || tried[m[1]] || !PROFILE.search.always.test(m[2].replace(/-/g, ' '))) continue;
+    tried[m[1]] = 1; n++;
+    var f = advert_(b, m[1]); if (f) { f.read = 'yes'; out.push(f); }
+  }
+  return out;
+}
+function advert_(b, link) {
+  var raw = get_(link + '/'); if (!raw) return null;
+  var cell = function (name) { return line_(text_((raw.match(new RegExp('<dt>' + name + '</dt>\\s*<dd>([\\s\\S]*?)</dd>', 'i')) || [])[1] || ''), 120); };
+  var button = (raw.match(/class="lc-btn"\s+href="([^"]+)"/i) || [])[1] || '', hidden = button.match(/email-protection#([0-9a-f]+)/i), to = '';
+  if (hidden) { for (var i = 2, k = parseInt(hidden[1].substr(0, 2), 16); i < hidden[1].length; i += 2) to += String.fromCharCode(parseInt(hidden[1].substr(i, 2), 16) ^ k); }
+  else if (/^mailto:/i.test(button)) to = button.slice(7).split('?')[0];
+  if (!validEmail_(to)) to = '';
+  var body = text_((raw.split('class="lc-body"')[1] || '').split(/is not the employer and does not process/i)[0]), firm = cell('Employer');
+  if (!firm || !body) return null;
+  var ask = /partially verified|not been independently confirmed|before sending personal documents/i.test(body) ? 'Law Tutor SA could not confirm this post. Phone the firm before you send anything.'
+    : /certified|matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph|portfolio|reference letter|subject line|should indicate|motivat\w+ letter of/i.test(body) ? 'They ask for more documents or details. Read the advert before you press Send.'
+    : b.near && !b.near.test(cell('Location')) ? 'This post is outside the usual area. Send it if you would move there.' : '';
+  return { firm: firm, role: cell('Position') || 'Candidate attorney', city: cell('Location').replace(/, Gauteng$/, ''), to: to, ask: to ? ask : '', link: link,
+    closing: (raw.match(/data-last="(\d{4}-\d\d-\d\d)"/) || [])[1] || '', intake: (cell('Position').match(/20\d\d/) || [''])[0], note: '' };
 }
 
 // Reads the list, then each new advert. An address in an advert is shown to the user, never used by automatic mode.
