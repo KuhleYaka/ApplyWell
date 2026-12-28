@@ -10,6 +10,7 @@
  *  - It never emails by itself an address found on a website or in an email. It can show one from an advert,
  *    but the user must check it and press Send. Automatic mode uses only the first list and what the user adds,
  *    unless the profile sets sendFound. Even then it needs a company address and an advert that asks for nothing extra.
+ *    With sendAll it also applies where small extras are asked for, but never sends or skips past an ID or matric request.
  *  - Documents marked askFirst in the profile are never sent by automatic mode.
  *  - Logs hold no names, addresses or message text.
  *
@@ -478,12 +479,15 @@ function readBoards_() {
   var added = 0, links = {}, posts = {}, firms = {};
   FIRST_JOBS.forEach(function (j) { if (j.also) links[j.also.replace(/\/+$/, '')] = 1; });   // the same post under another address
   readAll_().forEach(function (j) { links[j.link.replace(/\/+$/, '')] = 1; posts[same_(j.firm, j.role)] = 1; });
+  if (PROFILE.sendAll) readAll_().forEach(function (j) {   // adverts that earlier, stricter rules held back
+    if (j.status === 'todo' && j.to && !j.auto && /^The address comes from the advert/.test(j.note) && !FREE_MAIL.test(j.to)) update_(j.id, { auto: 'yes', note: '' });
+  });
   PROFILE.boards.forEach(function (b) {
     var n = 0;
     try {
       (b.kind === 'himalayas' ? himalayas_(b) : b.kind === 'hn' ? hiringThread_(b, links) : b.kind === 'lawtutor' ? lawTutor_(b, links) : jobMail_(b, links)).forEach(function (f) {
         var k = same_(f.firm, f.role), firm = f.firm.toLowerCase();
-        if (n >= (b.most || 5) || links[f.link] || posts[k] || (firms[firm] || 0) >= 2 || !validLink_(f.link)) return;
+        if (n >= (b.most || 5) || links[f.link] || posts[k] || (firms[firm] || 0) >= (b.perFirm || 2) || !validLink_(f.link)) return;
         links[f.link] = posts[k] = 1; firms[firm] = (firms[firm] || 0) + 1; n++; added++;
         f.focus = focus_(f.role);
         f.auto = PROFILE.sendFound && f.to && !f.ask && !FREE_MAIL.test(f.to) ? 'yes' : '';
@@ -538,7 +542,7 @@ function post_(html) {
   if (!role) return null;
   var to = (body.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) || []).map(function (e) { return e.toLowerCase(); }).filter(validEmail_)[0];
   if (!to) return null;
-  var extra = /in the subject|subject line|\bapply by\b|deadline|closing date|link to|links to|video|recording|portfolio|answer|sentences|the following|\bwith: |tell us|questions?:/i.test(body);
+  var extra = (PROFILE.sendAll ? /\bapply by\b|deadline|closing date|video|recording|\banswers?\b|questions?:/i : /in the subject|subject line|\bapply by\b|deadline|closing date|link to|links to|video|recording|portfolio|answer|sentences|the following|\bwith: |tell us|questions?:/i).test(body);
   return { firm: line_(cells[0].replace(/\(?https?:\S+/g, '').replace(/\([^)]*\)/g, ''), 120).replace(/[\s(]+$/, ''), role: line_(role, 120), city: 'Remote', to: to,
     ask: extra ? 'They ask for something extra, such as a link or a closing date. Read the advert and change your letter before you press Send.' : '' };
 }
@@ -564,11 +568,11 @@ function himalayas_(b) {
 function lawTutor_(b, links) {
   var html = get_(b.url), re = /href\s*=\s*["'](https:\/\/lawtutorsa\.co\.za\/job\/([a-z0-9-]{3,150}))\/?["']/gi, m, out = [], tried = {}, n = 0;
   readAll_().forEach(function (j) {
-    if (n >= 15 || j.status !== 'todo' || j.to || j.read || !/^https:\/\/lawtutorsa\.co\.za\/job\/[a-z0-9-]+\/?$/i.test(j.link)) return;
+    if (n >= 15 || j.status !== 'todo' || j.auto || j.read || (j.to && (!PROFILE.sendAll || j.source !== 'First list')) || !/^https:\/\/lawtutorsa\.co\.za\/job\/[a-z0-9-]+\/?$/i.test(j.link)) return;
     n++; var f = advert_(b, j.link.replace(/\/+$/, '')), c = { read: 'yes' }; if (!f) return;
     if (j.firm === 'See advert') { c.firm = f.firm; c.role = f.role; c.city = f.city; c.note = ''; }
     if (!j.closing) c.closing = f.closing;
-    if (f.to) { c.to = f.to; c.auto = PROFILE.sendFound && !f.ask && !FREE_MAIL.test(f.to) ? 'yes' : ''; if (f.ask && !j.note) c.note = f.ask; if (!c.auto) c.told = ''; }
+    if (j.to) { if (f.to === j.to && !f.ask) c.auto = 'yes'; } else if (f.to) { c.to = f.to; c.auto = PROFILE.sendFound && !f.ask && !FREE_MAIL.test(f.to) ? 'yes' : ''; if (f.ask && !j.note) c.note = f.ask; if (!c.auto) c.told = ''; }
     update_(j.id, c);
   });
   while ((m = re.exec(html)) && n < 15) {
@@ -588,7 +592,8 @@ function advert_(b, link) {
   var body = text_((raw.split('class="lc-body"')[1] || '').split(/is not the employer and does not process/i)[0]), firm = cell('Employer');
   if (!firm || !body) return null;
   var ask = /partially verified|not been independently confirmed|before sending personal documents/i.test(body) ? 'Law Tutor SA could not confirm this post. Phone the firm before you send anything.'
-    : /certified|matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph|portfolio|reference letter|subject line|should indicate|motivat\w+ letter of/i.test(body) ? 'They ask for more documents or details. Read the advert before you press Send.'
+    : (PROFILE.sendAll ? /matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph/i
+      : /certified|matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph|portfolio|reference letter|subject line|should indicate|motivat\w+ letter of/i).test(body) ? 'They ask for more documents or details. Read the advert before you press Send.'
     : b.near && !b.near.test(cell('Location')) ? 'This post is outside the usual area. Send it if you would move there.' : '';
   return { firm: firm, role: cell('Position') || 'Candidate attorney', city: cell('Location').replace(/, Gauteng$/, ''), to: to, ask: to ? ask : '', link: link,
     closing: !/^\d{1,2} [a-z]+ \d{4}/i.test(cell('Closing date')) ? '' : (raw.match(/data-last="(\d{4}-\d\d-\d\d)"/) || [])[1] || '', intake: (cell('Position').match(/20\d\d/) || [''])[0], note: '' };
@@ -597,7 +602,7 @@ function advert_(b, link) {
 // Reads the list, then each new advert. An address in an advert is shown to the user, never used by automatic mode.
 function jobMail_(b, links) {
   var html = get_(b.url), re = /href\s*=\s*["'](?:https:\/\/www\.jobmail\.co\.za)?(\/jobs\/it-computer\/development\/([a-z-]+)\/([a-z0-9%.-]+)-id-\d+)/gi, m, out = [], tried = {};
-  while ((m = re.exec(html)) && out.length < 8) {
+  while ((m = re.exec(html)) && out.length < (b.most || 8)) {
     var link = 'https://www.jobmail.co.za' + m[1], role;
     try { role = decodeURIComponent(m[3]).replace(/-/g, ' '); } catch (e) { continue; }
     if (tried[link] || links[link] || !wanted_(role) || !near_(role + ' ' + m[2])) continue;
@@ -608,7 +613,7 @@ function jobMail_(b, links) {
     if (cut) { role = top[1].slice(0, cut).trim(); firm = top[1].slice(cut).trim() || firm; }
     var to = (page.slice(page.indexOf('Job Summary')).match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:co\.za|com|africa|net|org|io)\b/ig) || []).filter(function (e) { return validEmail_(e) && !/jobmail/i.test(e); })[0] || '';
     var body = page.slice(page.indexOf('Job Summary')).split('Refer a friend')[0], years = Number((body.match(/(\d+)\s*(?:\+|-\s*\d+|to \d+|or more)?\s*(?:years|yrs)/i) || [])[1] || 0);
-    var ask = /pay ?-?slip|salary (expectation|requirement)|certified|copy of (your )?id\b|portfolio|in the subject|quote (the )?ref/i.test(body)
+    var ask = PROFILE.sendAll ? '' : /pay ?-?slip|salary (expectation|requirement)|certified|copy of (your )?id\b|portfolio|in the subject|quote (the )?ref/i.test(body)
       ? 'They ask for something extra, such as a pay slip or a reference. Read the advert before you press Send.'
       : years > 5 ? 'They want ' + years + ' years of experience. Read the advert before you press Send.' : '';
     out.push({ ask: ask, firm: line_(firm, 120), role: line_(role, 120), city: m[2].replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }), to: to, link: link,

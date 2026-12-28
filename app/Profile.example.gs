@@ -48,6 +48,7 @@ var PROFILE = {
   // keepDays: 30, usualDocs: 'cv', usualRole: 'Software developer',
   // focusFrom: { mobile: /react native|android/i },          // picks the kind of work from the job title
   // sendFound: true,                                        // automatic mode may also email company addresses found in adverts
+  // sendAll: true,                                          // also apply where an advert asks for small extras
   // boards: [{ kind: 'jobmail', 'hn' or 'himalayas', name: 'Himalayas', url: 'https://himalayas.app/jobs/api/search?q=developer&country=ZA&sort=recent', most: 5 }]
   // An opening may use {role} and {firm}. Each board's address must also be in urlFetchWhitelist in appsscript.json.
 };
