@@ -363,7 +363,7 @@ function askMe(v) {
 
 function drawAdd(v) {
   v.append(lead('back', btn('Back to my jobs', function () { go('home'); }, 'text')), t('h1', 'Add a job you found'), t('p', 'Fill in what you know. The app writes the letter.'));
-  if (S.auto) v.append(t('p', 'If you add an email address, the app applies for you tomorrow morning.', 'note'));
+  if (S.auto) v.append(t('p', 'If you add an email address, the app applies for you at its next check: about 7:00, 12:00 or 17:00.', 'note'));
   var f = {}, bad = {};
   function add(k, label, input, hint) {
     input.id = 'f_' + k; f[k] = input; bad[k] = el('p', { className: 'oops', id: 'e_' + k });

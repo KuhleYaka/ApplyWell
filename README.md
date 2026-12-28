@@ -6,7 +6,7 @@ ApplyWell helps people apply for jobs from their own email. There are two versio
 | --- | --- | --- |
 | Works with | Any email: iCloud, Outlook, Gmail | Gmail only |
 | Sending | Opens the phone's email app with everything attached. The user presses Send. | Sends by itself |
-| New jobs | Added when the user opens it | Checked each morning, with an email |
+| New jobs | Added when the user opens it | Checked three times a day, with an email |
 | Where details are kept | On the user's phone | In the user's Google account |
 | Runs on | GitHub Pages | Google Apps Script |
 
@@ -16,7 +16,7 @@ The user opens a link, signs in with Google, adds documents and answers two ques
 
 - It emails the applications it can send, and emails the user a copy of each one.
 - When an employer uses its own website, it emails the user where to apply, with the cover letter attached.
-- Each morning it looks for new posts, replies and returned emails.
+- Three times a day, at about 7:00, 12:00 and 17:00, it looks for new posts, replies and returned emails.
 
 It uses no AI service and no paid hosting. Letters come from templates in the person's profile.
 
@@ -32,7 +32,7 @@ To switch it on: **Settings > Pages > Source: GitHub Actions**, then **Actions >
 
 | Path | What it is |
 | --- | --- |
-| `app/Code.gs` | Server code: setup, letters, sending, the morning check |
+| `app/Code.gs` | Server code: setup, letters, sending, the daily checks |
 | `app/App.html` | The screens |
 | `app/Profile.example.gs` | Example of one person's details and letter wording |
 | `app/Jobs.example.gs` | Example of the first list of jobs |

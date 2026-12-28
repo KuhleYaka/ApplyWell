@@ -17,12 +17,13 @@
  * Profile.gs holds the person's details and Jobs.gs their first jobs. Copy both from the .example files.
  */
 var FOLDER = 'ApplyWell documents';
-var MAX_SENDS_PER_DAY = 20;
+var RUN_HOURS = [7, 12, 17];     // the app checks and applies at about these times each day
+var MAX_SENDS_PER_DAY = 40;      // each application is two emails; Gmail allows about 100 a day
 var MAX_NEW_PER_RUN = 15;
 var MAX_FILE = 8e6;
 var JOB_PAGE = 'https://lawtutorsa.co.za/job-category/candidate-attorney/';
 
-// Job alert emails that the morning check reads. Each must come from the site itself.
+// Job alert emails that each check reads. Each must come from the site itself.
 var ALERT_SITES = ['pnet.co.za', 'indeed.com', 'linkedin.com', 'careers24.com', 'jobmail.co.za',
   'executiveplacements.com', 'jobplacements.com', 'talent.com', 'lawtutorsa.co.za'];
 var GOOGLE_ALERTS = 'googlealerts-noreply@google.com';
@@ -61,13 +62,18 @@ function start() {
       props_().setProperty('seeded', 'yes');
       if (PROFILE.boards) { try { readBoards_(); } catch (e) { log_('job boards not read', e); } }
     }
-    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'daily'; }))
-      ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(7).create();
+    schedule_();
   } finally { lock.releaseLock(); }
   return state_();
 }
 
-// Stops the morning check, deletes everything the app stored and moves its Drive folder to the bin.
+// Adds the runs that are still missing, so people who joined when there was one run a day get all of them.
+function schedule_() {
+  var have = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'daily'; }).length;
+  RUN_HOURS.slice(have).forEach(function (h) { ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(h).create(); });
+}
+
+// Stops the daily checks, deletes everything the app stored and moves its Drive folder to the bin.
 function deleteMyData() {
   guard_();
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -364,10 +370,12 @@ function copyToUser_(j, letter, labels) {
     (j.link ? '\n\nThe advert:\n' + j.link : '') + '\n\nThe letter they received:\n\n' + letter, { name: 'ApplyWell' });
 }
 
-/* ---------- every morning ---------- */
+/* ---------- three times a day ---------- */
 
 function daily() {
   guard_();
+  try { schedule_(); } catch (e) { log_('other runs not set', e); }
+  if (testing_()) return;   // the tester's copy never runs by itself
   var added = 0, replies = [], t = today_();
   try { added += readAlerts_(); } catch (e) { log_('alerts not read', e); }
   if (PROFILE.boards) { try { added += readBoards_(); } catch (e) { log_('job boards not read', e); } }
@@ -378,6 +386,8 @@ function daily() {
   if (tellUser_()) added = 0;   // that email already lists the new posts
   var soonDate = Utilities.formatDate(new Date(Date.now() + 3 * 864e5), 'Africa/Johannesburg', 'yyyy-MM-dd');
   var soon = readAll_().filter(function (j) { return j.status === 'todo' && j.closing && j.closing >= t && j.closing <= soonDate; });
+  if (props_().getProperty('soonDay') === t) soon = [];   // remind once a day, not at every run
+  if (soon.length) props_().setProperty('soonDay', t);
   if (!added && !replies.length && !soon.length) return;
   var out = [];
   if (replies.length) out.push('Firms that answered:\n' + replies.join('\n'));
@@ -444,7 +454,7 @@ function readAlerts_() {
   return added;
 }
 
-// Reads the public list of candidate attorney posts once a day. If the site refuses, it is skipped.
+// Reads the public list of candidate attorney posts at each run. If the site refuses, it is skipped.
 function readJobPage_() {
   var added = 0, seen = {}, r = UrlFetchApp.fetch(JOB_PAGE, { muteHttpExceptions: true, followRedirects: false });
   if (r.getResponseCode() !== 200) { log_('job page answered ' + r.getResponseCode()); return 0; }
@@ -570,16 +580,19 @@ function lawTutor_(b, links) {
   readAll_().forEach(function (j) {
     if (n >= 15 || j.status !== 'todo' || j.auto || j.read || (j.to && (!PROFILE.sendAll || j.source !== 'First list')) || !/^https:\/\/lawtutorsa\.co\.za\/job\/[a-z0-9-]+\/?$/i.test(j.link)) return;
     n++; var f = advert_(b, j.link.replace(/\/+$/, '')), c = { read: 'yes' }; if (!f) return;
+    if (f.away) { update_(j.id, { read: 'yes', status: 'skipped' }); return; }
     if (j.firm === 'See advert') { c.firm = f.firm; c.role = f.role; c.city = f.city; c.note = ''; }
     if (!j.closing) c.closing = f.closing;
     if (j.to) { if (f.to === j.to && !f.ask) c.auto = 'yes'; } else if (f.to) { c.to = f.to; c.auto = PROFILE.sendFound && !f.ask && !FREE_MAIL.test(f.to) ? 'yes' : ''; if (f.ask && !j.note) c.note = f.ask; if (!c.auto) c.told = ''; }
     update_(j.id, c);
   });
-  while ((m = re.exec(html)) && n < 15) {
-    if (links[m[1]] || tried[m[1]] || !PROFILE.search.always.test(m[2].replace(/-/g, ' '))) continue;
+  var away = JSON.parse(props_().getProperty('away') || '[]'), known = away.length;   // adverts outside the area, so they are read only once
+  while ((m = re.exec(html)) && n < 25) {
+    if (links[m[1]] || away.indexOf(m[2]) >= 0 || tried[m[1]] || !PROFILE.search.always.test(m[2].replace(/-/g, ' '))) continue;
     tried[m[1]] = 1; n++;
-    var f = advert_(b, m[1]); if (f) { f.read = 'yes'; out.push(f); }
+    var f = advert_(b, m[1]); if (f && f.away) away.push(m[2]); else if (f) { f.read = 'yes'; out.push(f); }
   }
+  if (away.length > known) props_().setProperty('away', JSON.stringify(away.slice(-45)));
   return out;
 }
 function advert_(b, link) {
@@ -593,19 +606,18 @@ function advert_(b, link) {
   if (!firm || !body) return null;
   var ask = /partially verified|not been independently confirmed|before sending personal documents/i.test(body) ? 'Law Tutor SA could not confirm this post. Phone the firm before you send anything.'
     : (PROFILE.sendAll ? /matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph/i
-      : /certified|matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph|portfolio|reference letter|subject line|should indicate|motivat\w+ letter of/i).test(body) ? 'They ask for more documents or details. Read the advert before you press Send.'
-    : b.near && !b.near.test(cell('Location')) ? 'This post is outside the usual area. Send it if you would move there.' : '';
-  return { firm: firm, role: cell('Position') || 'Candidate attorney', city: cell('Location').replace(/, Gauteng$/, ''), to: to, ask: to ? ask : '', link: link,
+      : /certified|matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph|portfolio|reference letter|subject line|should indicate|motivat\w+ letter of/i).test(body) ? 'They ask for more documents or details. Read the advert before you press Send.' : '';
+  return { away: !!(b.near && cell('Location') && !b.near.test(cell('Location'))), firm: firm, role: cell('Position') || 'Candidate attorney', city: cell('Location').replace(/, Gauteng$/, ''), to: to, ask: to ? ask : '', link: link,
     closing: !/^\d{1,2} [a-z]+ \d{4}/i.test(cell('Closing date')) ? '' : (raw.match(/data-last="(\d{4}-\d\d-\d\d)"/) || [])[1] || '', intake: (cell('Position').match(/20\d\d/) || [''])[0], note: '' };
 }
 
 // Reads the list, then each new advert. An address in an advert is shown to the user, never used by automatic mode.
 function jobMail_(b, links) {
-  var html = get_(b.url), re = /href\s*=\s*["'](?:https:\/\/www\.jobmail\.co\.za)?(\/jobs\/it-computer\/development\/([a-z-]+)\/([a-z0-9%.-]+)-id-\d+)/gi, m, out = [], tried = {};
+  var html = get_(b.url), re = new RegExp('href\\s*=\\s*["\'](?:https://www\\.jobmail\\.co\\.za)?(/jobs/' + (b.path || 'it-computer/development') + '/([a-z-]+)/([a-z0-9%.-]+)-id-\\d+)', 'gi'), m, out = [], tried = {};
   while ((m = re.exec(html)) && out.length < (b.most || 8)) {
     var link = 'https://www.jobmail.co.za' + m[1], role;
     try { role = decodeURIComponent(m[3]).replace(/-/g, ' '); } catch (e) { continue; }
-    if (tried[link] || links[link] || !wanted_(role) || !near_(role + ' ' + m[2])) continue;
+    if (tried[link] || links[link] || !(b.strict ? PROFILE.search.always.test(role) : wanted_(role)) || !near_(role + ' ' + m[2])) continue;
     tried[link] = 1;
     var page = text_(get_(link)), top = page.match(/Apply Now (.{5,160}?) (?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, /);
     if (!top) continue;
@@ -613,7 +625,8 @@ function jobMail_(b, links) {
     if (cut) { role = top[1].slice(0, cut).trim(); firm = top[1].slice(cut).trim() || firm; }
     var to = (page.slice(page.indexOf('Job Summary')).match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:co\.za|com|africa|net|org|io)\b/ig) || []).filter(function (e) { return validEmail_(e) && !/jobmail/i.test(e); })[0] || '';
     var body = page.slice(page.indexOf('Job Summary')).split('Refer a friend')[0], years = Number((body.match(/(\d+)\s*(?:\+|-\s*\d+|to \d+|or more)?\s*(?:years|yrs)/i) || [])[1] || 0);
-    var ask = PROFILE.sendAll ? '' : /pay ?-?slip|salary (expectation|requirement)|certified|copy of (your )?id\b|portfolio|in the subject|quote (the )?ref/i.test(body)
+    var ask = b.strict && /matric certificate|(certified )?cop(y|ies) of (your |the )?(id\b|matric|identity)|identity document|pay ?-?slip|photograph/i.test(body) ? 'They ask for more documents. Read the advert before you press Send.'
+      : PROFILE.sendAll ? '' : /pay ?-?slip|salary (expectation|requirement)|certified|copy of (your )?id\b|portfolio|in the subject|quote (the )?ref/i.test(body)
       ? 'They ask for something extra, such as a pay slip or a reference. Read the advert before you press Send.'
       : years > 5 ? 'They want ' + years + ' years of experience. Read the advert before you press Send.' : '';
     out.push({ ask: ask, firm: line_(firm, 120), role: line_(role, 120), city: m[2].replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }), to: to, link: link,

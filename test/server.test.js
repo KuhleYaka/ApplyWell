@@ -42,7 +42,7 @@ if (!REAL) { me = DEV; ctx.start(); ctx.setResults('waiting'); ctx.uploadDoc('cv
 mail = []; triggers = []; drive = {}; me = USER;
 
 // 3. Setup happens once.
-web = true; ctx.doGet(); web = false; let s = ctx.start(); const total = s.jobs.length; s = ctx.start(); assert.equal(s.jobs.length, total); assert.equal(triggers.length, 1); assert(total > 5);
+web = true; ctx.doGet(); web = false; let s = ctx.start(); const total = s.jobs.length; s = ctx.start(); assert.equal(s.jobs.length, total); assert.equal(triggers.length, 3); assert(total > 5);
 if (!REAL) {
 // 4. Sending: guarded, once only, limited, and safe when it fails.
 let h = job('Harbour'); assert.throws(() => ctx.sendApplication(h.id, h.letter, ['cv']), /results/); ctx.setResults('waiting'); h = job('Harbour'); assert(/waiting for my final results/.test(h.letter));
