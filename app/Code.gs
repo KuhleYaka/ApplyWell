@@ -522,6 +522,7 @@ function post_(html) {
   if (cells.length < 3 || !/remote/i.test(head)) return null;
   var place = '\\b(us|usa|u\\.s\\.?a?|united states|canada|eu|europe|uk|united kingdom|india|china|brazil|latam|americas|germany|france|poland|australia|japan|est|pst|eastern|pacific)\\b';
   var open = /worldwide|anywhere|global|any ?where|africa|emea/i.test(head);
+  if (!open && /on-?site|in[- ]person|in[- ]office/i.test(head)) return null;
   if (!open && (new RegExp('remote[^|]{0,30}' + place, 'i').test(head) || new RegExp(place + '[ -]*(only|remote|based|citizens?)', 'i').test(head))) return null;
   if (/\b(us|u\.s\.|eu|uk|canada)[ -](only|based only|citizens?)|work authori[sz]ation|must (be located|reside|live) in|applications? closed|no longer accepting|position (is )?filled/i.test(body)) return null;
   // Posts that set tests for software, or ask that software does not apply, are left alone.
