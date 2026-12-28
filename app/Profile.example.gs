@@ -43,4 +43,10 @@ var PROFILE = {
     words: /\b(llb|b\.?\s?com|law|legal)\b/i,                                      // titles to add unless too senior
     never: /\b(admitted|senior|partner|director|manager|\d+\s*\+?\s*(years|yrs))\b/i
   }
+
+  // Optional, for software jobs. Without it, the app reads the Law Tutor SA list.
+  // keepDays: 30, usualDocs: 'cv', usualRole: 'Software developer',
+  // focusFrom: { mobile: /react native|android/i },          // picks the kind of work from the job title
+  // boards: [{ kind: 'jobmail' or 'himalayas', name: 'Himalayas', url: 'https://himalayas.app/jobs/api/search?q=developer&country=ZA&sort=recent', most: 5 }]
+  // An opening may use {role} and {firm}. Each board's address must also be in urlFetchWhitelist in appsscript.json.
 };

@@ -72,6 +72,10 @@ let before = ctx.start().jobs.length; ctx.daily(); let added = ctx.start().jobs.
 assert.deepEqual(added.map(j => j.link), ['https://pnet.co.za/1?a=1&b=2', 'https://pnet.co.za/4', 'https://firm.co.za/post']); assert(added.every(j => !j.to && !j.auto)); assert.equal(job('Harbour').status, 'replied');
 ctx.daily(); assert.equal(ctx.start().jobs.length, before + 3);
 
+// LinkedIn's links are over 800 characters, so the app keeps the short form.
+inbox = [msg('LinkedIn <jobalerts-noreply@linkedin.com>', ok, a('https://www.linkedin.com/comm/jobs/view/123456/?trackingId=' + 'x'.repeat(800), 'Candidate Attorney LinkedIn'))];
+ctx.daily(); assert.equal(ctx.start().jobs.at(-1).link, 'https://www.linkedin.com/jobs/view/123456/'); inbox = [];
+
 // 7. Automatic mode: only marked jobs, never askFirst documents, each told once.
 mail = []; ctx.addJob({ firm: 'Needs ID', to: 'id@needs.co.za' }); const id = ctx.start().jobs.at(-1).id; const raw = JSON.parse(props[me]['job:' + id]); raw.docs = 'cv,id'; props[me]['job:' + id] = JSON.stringify(raw);
 let r = ctx.setAuto(true); assert.equal(r.sent, 1); assert.deepEqual(out().map(m => m.to), ['articles@stone.example.com']); assert(mail.every(m => !/ID copy/.test(m.files.join()) )); assert.equal(job('Birch').status, 'todo');

@@ -7,7 +7,8 @@
  *  - Every function the page can call starts with guard_(), which allows only the two profile addresses.
  *    Names ending in _ cannot be called from the page.
  *  - It asks Google for the least access it needs: send email, read email, and only the files it made.
- *  - It never emails an address found on a website or in an email. Only the first list or the user adds one.
+ *  - It never emails by itself an address found on a website or in an email. It can show one from an advert,
+ *    but the user must check it and press Send. Automatic mode uses only the first list and what the user adds.
  *  - Documents marked askFirst in the profile are never sent by automatic mode.
  *  - Logs hold no names, addresses or message text.
  *
@@ -25,7 +26,7 @@ var ALERT_SITES = ['pnet.co.za', 'indeed.com', 'linkedin.com', 'careers24.com', 
 var GOOGLE_ALERTS = 'googlealerts-noreply@google.com';
 
 var FIELDS = ['firm', 'role', 'city', 'intake', 'to', 'link', 'closing', 'docs', 'focus', 'extra', 'subject', 'note',
-  'status', 'sentAt', 'sentTime', 'threadId', 'source', 'auto', 'told'];
+  'status', 'sentAt', 'sentTime', 'threadId', 'source', 'auto', 'told', 'added'];
 
 /* ---------- who may use it ---------- */
 
@@ -56,6 +57,7 @@ function start() {
     if (!props_().getProperty('seeded')) {
       FIRST_JOBS.forEach(function (j) { addJob_(j, 'First list'); });
       props_().setProperty('seeded', 'yes');
+      if (PROFILE.boards) { try { readBoards_(); } catch (e) { log_('job boards not read', e); } }
     }
     if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'daily'; }))
       ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(7).create();
@@ -98,7 +100,7 @@ function addJob_(f, source) {
   p.setProperty('count', String(n));
   FIELDS.forEach(function (c) { j[c] = f[c] || ''; });
   j.id = ('00000' + n).slice(-6);
-  j.docs = f.docs || 'cv,record'; j.focus = f.focus || 'general'; j.status = 'todo'; j.source = source;
+  j.docs = f.docs || PROFILE.usualDocs || 'cv,record'; j.focus = f.focus || 'general'; j.status = 'todo'; j.source = source; j.added = today_();
   save_(j);
 }
 
@@ -152,7 +154,11 @@ function letter_(j, results) {
   var year = (j.intake.match(/20\d\d/) || [''])[0];
   var agency = /personnel|talent|recruit|placement/i.test(j.firm);
   var known = j.firm && !/^see advert$/i.test(j.firm);
-  var first = match_(PROFILE.openings, j.firm) || (known && !agency
+  var first = match_(PROFILE.openings, j.firm) || (known && agency && /\{role\}/.test(PROFILE.opening)
+    ? 'I am applying for the ' + j.role + ' position that you advertised.'
+    : known && /\{role\}/.test(PROFILE.opening)
+    ? PROFILE.opening.replace('{role}', function () { return j.role; }).replace('{firm}', function () { return j.firm; })
+    : known && !agency
     ? PROFILE.opening + ' ' + j.firm + (year ? ', starting in ' + year : '') + '.'
     : 'I am applying for this post: ' + j.role + (j.city ? ', ' + j.city : '') + '.');
   return ['Dear Sir or Madam', first + (j.extra ? ' ' + j.extra : ''),
@@ -236,7 +242,7 @@ function addJob(f) {
   if (!to && !link) throw new Error('Add an email address or a link.');
   if (closing && !/^\d{4}-\d\d-\d\d$/.test(closing)) throw new Error('Choose the closing date from the calendar.');
   if (readAll_().length >= 400) throw new Error('Your list is full. Remove some jobs first.');
-  addJob_({ firm: firm, role: line_(f.role, 120) || 'Candidate attorney', city: line_(f.city, 80), to: to, link: link, closing: closing,
+  addJob_({ firm: firm, role: line_(f.role, 120) || PROFILE.usualRole || 'Candidate attorney', city: line_(f.city, 80), to: to, link: link, closing: closing,
     focus: Object.prototype.hasOwnProperty.call(PROFILE.strengths, f.focus) ? f.focus : 'general', auto: to ? 'yes' : '' }, 'Added by the user');
   return state_();
 }
@@ -361,7 +367,8 @@ function daily() {
   guard_();
   var added = 0, replies = [], t = today_();
   try { added += readAlerts_(); } catch (e) { log_('alerts not read', e); }
-  try { added += readJobPage_(); } catch (e) { log_('job page not read', e); }
+  if (PROFILE.boards) { try { added += readBoards_(); } catch (e) { log_('job boards not read', e); } }
+  else { try { added += readJobPage_(); } catch (e) { log_('job page not read', e); } }
   try { replies = checkReplies_(); } catch (e) { log_('replies not read', e); }
   tidy_();
   applyAuto_();
@@ -379,6 +386,14 @@ function daily() {
 
 // Deletes jobs that closed over 60 days ago and were never applied for.
 function tidy_() {
+  if (PROFILE.keepDays) {   // for lists that fill up fast: posts that were found but never used
+    var stale = Utilities.formatDate(new Date(Date.now() - PROFILE.keepDays * 864e5), 'Africa/Johannesburg', 'yyyy-MM-dd');
+    readAll_().forEach(function (j) {
+      if (/^(todo|skipped)$/.test(j.status) && j.added && j.added < stale && !/^(First list|Added by the user)$/.test(j.source)) {
+        props_().deleteProperty('job:' + j.id); props_().deleteProperty('letter:' + j.id);
+      }
+    });
+  }
   var old = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'Africa/Johannesburg', 'yyyy-MM-dd');
   readAll_().forEach(function (j) {
     if (/^(todo|skipped)$/.test(j.status) && j.closing && j.closing < old) { props_().deleteProperty('job:' + j.id); props_().deleteProperty('letter:' + j.id); }
@@ -410,13 +425,14 @@ function html_(part) {
 
 function readAlerts_() {
   var seen = {}, added = 0;
-  readAll_().forEach(function (j) { seen[key_(j.role, j.note)] = 1; });
+  readAll_().forEach(function (j) { seen[PROFILE.boards ? same_(j.firm, j.role) : key_(j.role, j.note)] = 1; });
   var list = Gmail.Users.Messages.list('me', { q: 'newer_than:2d from:(' + ALERT_SITES.concat(GOOGLE_ALERTS).join(' OR ') + ')', maxResults: 30 }).messages || [];
   list.forEach(function (x) {
     var m = Gmail.Users.Messages.get('me', x.id, { format: 'full' });
     if (!genuine_(m)) return;
     findJobs_(html_(m.payload).slice(0, 400000)).forEach(function (f) {
-      var k = key_(f.role, f.note);
+      if (PROFILE.boards) { split_(f); if (!near_(f.role + ' ' + f.city + ' ' + f.note)) return; f.focus = focus_(f.role); }
+      var k = PROFILE.boards ? same_(f.firm, f.role) : key_(f.role, f.note);
       if (seen[k] || added >= MAX_NEW_PER_RUN) return;
       seen[k] = 1; added++;
       addJob_(f, 'Job alert');
@@ -441,11 +457,86 @@ function readJobPage_() {
   return added;
 }
 
+function wanted_(title) { return PROFILE.search.always.test(title) || (PROFILE.search.words.test(title) && !PROFILE.search.never.test(title)); }
+
+/* ---------- job boards named in the profile ---------- */
+
+// The same post is often advertised once per town, so places in brackets do not count.
+function same_(firm, role) { return (firm + '|' + role.replace(/\([^)]*\)/g, '')).toLowerCase().replace(/[^a-z0-9|]/g, ''); }
+function near_(text) { var s = PROFILE.search; return !s.tooFar || !s.tooFar.test(text) || s.near.test(text); }
+function focus_(role) { return Object.keys(PROFILE.focusFrom || {}).filter(function (k) { return PROFILE.focusFrom[k].test(role); })[0] || 'general'; }
+// Alert emails write "Firm \u00b7 Place" after the title.
+function split_(f) {
+  var m = f.note.match(/^([^\u00b7|]{2,80}?)\s*\u00b7\s*([^\u00b7|]{2,60}?(?:\((?:Remote|Hybrid|On-site)\)|$))/i);
+  f.city = '';
+  if (m) { f.firm = m[1].trim(); f.city = m[2].trim(); f.note = ''; }
+}
+
+function readBoards_() {
+  var added = 0, links = {}, posts = {}, firms = {};
+  readAll_().forEach(function (j) { links[j.link.replace(/\/+$/, '')] = 1; posts[same_(j.firm, j.role)] = 1; });
+  PROFILE.boards.forEach(function (b) {
+    var n = 0;
+    try {
+      (b.kind === 'himalayas' ? himalayas_(b) : jobMail_(b, links)).forEach(function (f) {
+        var k = same_(f.firm, f.role), firm = f.firm.toLowerCase();
+        if (n >= (b.most || 5) || links[f.link] || posts[k] || (firms[firm] || 0) >= 2 || !validLink_(f.link)) return;
+        links[f.link] = posts[k] = 1; firms[firm] = (firms[firm] || 0) + 1; n++; added++;
+        f.focus = focus_(f.role); addJob_(f, b.name);
+      });
+    } catch (e) { log_('board not read', e); }
+  });
+  return added;
+}
+
+function get_(url) {
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: false });
+  if (r.getResponseCode() !== 200) { log_('board answered ' + r.getResponseCode()); return ''; }
+  return r.getContentText().slice(0, 3e6);
+}
+
+// Remote posts that the board says are open to people in the chosen country.
+function himalayas_(b) {
+  var text = get_(b.url), now = Date.now() / 1000;
+  return (text ? JSON.parse(text).jobs || [] : []).filter(function (x) {
+    var level = (x.seniority || []).join();
+    return wanted_(String(x.title)) && !/^(Senior|Manager|Director|Executive)/.test(level) && x.pubDate > now - 21 * 86400 && (!x.expiryDate || x.expiryDate > now);
+  }).map(function (x) {
+    return { firm: line_(x.companyName, 120), role: line_(x.title, 120), city: 'Remote', link: String(x.guid || x.applicationLink).split('?')[0], note: '' };
+  });
+}
+
+// Reads the list, then each new advert. An address in an advert is shown to the user, never used by automatic mode.
+function jobMail_(b, links) {
+  var html = get_(b.url), re = /href\s*=\s*["'](?:https:\/\/www\.jobmail\.co\.za)?(\/jobs\/it-computer\/development\/([a-z-]+)\/([a-z0-9%.-]+)-id-\d+)/gi, m, out = [], tried = {};
+  while ((m = re.exec(html)) && out.length < 8) {
+    var link = 'https://www.jobmail.co.za' + m[1], role;
+    try { role = decodeURIComponent(m[3]).replace(/-/g, ' '); } catch (e) { continue; }
+    if (tried[link] || links[link] || !wanted_(role) || !near_(role + ' ' + m[2])) continue;
+    tried[link] = 1;
+    var page = text_(get_(link)), top = page.match(/Apply Now (.{5,160}?) (?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, /);
+    if (!top) continue;
+    role = role.charAt(0).toUpperCase() + role.slice(1); var firm = 'See advert', cut = plainEnd_(top[1], role);
+    if (cut) { role = top[1].slice(0, cut).trim(); firm = top[1].slice(cut).trim() || firm; }
+    var to = (page.slice(page.indexOf('Job Summary')).match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:co\.za|com|africa|net|org|io)\b/ig) || []).filter(function (e) { return validEmail_(e) && !/jobmail/i.test(e); })[0] || '';
+    out.push({ firm: line_(firm, 120), role: line_(role, 120), city: m[2].replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }), to: to, link: link,
+      note: to ? 'The address comes from the advert on Job Mail. Read the advert and check it before you press Send.' : firm === 'See advert' ? 'Found on Job Mail.' : '' });
+  }
+  return out;
+}
+// Where the job title ends in "Title Firm", comparing letters and digits only.
+function plainEnd_(text, role) {
+  var want = role.toLowerCase().replace(/[^a-z0-9]/g, ''), i = 0, k = 0;
+  for (; i < text.length && k < want.length; i++) { var c = text.charAt(i).toLowerCase(); if (/[a-z0-9]/.test(c)) { if (c !== want.charAt(k)) return 0; k++; } }
+  while (i < text.length && text.charAt(i) !== ' ') i++;
+  return k === want.length ? i : 0;
+}
+
 function key_(role, note) { return (role + '|' + note).toLowerCase().replace(/[^a-z0-9|]/g, ''); }
 
 function text_(html) {
   return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;|&#160;/gi, ' ').replace(/&#39;|&rsquo;|&#x27;/gi, '\'').replace(/&quot;/gi, '"')
+    .replace(/&nbsp;|&#160;/gi, ' ').replace(/&middot;|&#183;/gi, '\u00b7').replace(/&#39;|&rsquo;|&#x27;/gi, '\'').replace(/&quot;/gi, '"')
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
 }
 
@@ -454,9 +545,11 @@ function findJobs_(html) {
   var out = [], re = /<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, m;
   while ((m = re.exec(html))) {
     var title = text_(m[2]), link = m[1].replace(/&amp;/g, '&');
+    var li = link.match(/^https:\/\/(?:[a-z]+\.)?linkedin\.com\/(?:comm\/)?jobs\/view\/(\d+)/i);
+    if (li) link = 'https://www.linkedin.com/jobs/view/' + li[1] + '/';   // LinkedIn's own links are too long to keep and carry tracking
     if (title.length < 5 || title.length > 140 || !validLink_(link)) continue;
     if (/unsubscribe|view all|see all|more jobs|privacy/i.test(title)) continue;
-    if (!PROFILE.search.always.test(title) && (!PROFILE.search.words.test(title) || PROFILE.search.never.test(title))) continue;
+    if (!wanted_(title)) continue;
     var g = link.match(/^https?:\/\/(?:www\.)?google\.[^\/]+\/url\?.*?\burl=([^&]+)/i);
     if (g) { try { link = decodeURIComponent(g[1]); } catch (e) { continue; } }
     if (!/^https:/i.test(link) || !validLink_(link)) continue;
