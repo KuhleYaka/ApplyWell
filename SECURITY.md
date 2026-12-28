@@ -22,7 +22,7 @@
 
 - Only the two Google accounts in the profile can use a deployment. Every function the page can call checks this.
 - It stores the list and letters in the user's own private script storage, and documents in the user's Drive.
-- It never emails an address found in an email or on a website.
+- By default it never emails, by itself, an address found in an email or on a website. If the profile sets `sendFound`, it may email a company address given in a job advert, but not a free mail address, and not where the advert asks for something extra.
 - Automatic mode never sends documents listed in `askFirst`, such as an ID.
 - It reads a job alert only if Google confirmed the sender, and takes only `https` links from it.
 - The page shows outside text as text, never as code.

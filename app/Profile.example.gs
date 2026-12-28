@@ -47,6 +47,7 @@ var PROFILE = {
   // Optional, for software jobs. Without it, the app reads the Law Tutor SA list.
   // keepDays: 30, usualDocs: 'cv', usualRole: 'Software developer',
   // focusFrom: { mobile: /react native|android/i },          // picks the kind of work from the job title
-  // boards: [{ kind: 'jobmail' or 'himalayas', name: 'Himalayas', url: 'https://himalayas.app/jobs/api/search?q=developer&country=ZA&sort=recent', most: 5 }]
+  // sendFound: true,                                        // automatic mode may also email company addresses found in adverts
+  // boards: [{ kind: 'jobmail', 'hn' or 'himalayas', name: 'Himalayas', url: 'https://himalayas.app/jobs/api/search?q=developer&country=ZA&sort=recent', most: 5 }]
   // An opening may use {role} and {firm}. Each board's address must also be in urlFetchWhitelist in appsscript.json.
 };

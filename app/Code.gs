@@ -8,7 +8,8 @@
  *    Names ending in _ cannot be called from the page.
  *  - It asks Google for the least access it needs: send email, read email, and only the files it made.
  *  - It never emails by itself an address found on a website or in an email. It can show one from an advert,
- *    but the user must check it and press Send. Automatic mode uses only the first list and what the user adds.
+ *    but the user must check it and press Send. Automatic mode uses only the first list and what the user adds,
+ *    unless the profile sets sendFound. Even then it needs a company address and an advert that asks for nothing extra.
  *  - Documents marked askFirst in the profile are never sent by automatic mode.
  *  - Logs hold no names, addresses or message text.
  *
@@ -307,6 +308,7 @@ function setAuto(on) {
   guard_();
   if (on && !results_()) throw new Error('First answer the question about your results.');
   props_().setProperty('auto', on ? 'on' : 'off');
+  if (on && PROFILE.sendFound) { try { readBoards_(); } catch (e) { log_('job boards not read', e); } }
   var sent = on ? applyAuto_() : 0, told = on ? tellUser_() : 0;
   return { state: state_(), sent: sent, told: told };
 }
@@ -478,15 +480,65 @@ function readBoards_() {
   PROFILE.boards.forEach(function (b) {
     var n = 0;
     try {
-      (b.kind === 'himalayas' ? himalayas_(b) : jobMail_(b, links)).forEach(function (f) {
+      (b.kind === 'himalayas' ? himalayas_(b) : b.kind === 'hn' ? hiringThread_(b, links) : jobMail_(b, links)).forEach(function (f) {
         var k = same_(f.firm, f.role), firm = f.firm.toLowerCase();
         if (n >= (b.most || 5) || links[f.link] || posts[k] || (firms[firm] || 0) >= 2 || !validLink_(f.link)) return;
         links[f.link] = posts[k] = 1; firms[firm] = (firms[firm] || 0) + 1; n++; added++;
-        f.focus = focus_(f.role); addJob_(f, b.name);
+        f.focus = focus_(f.role);
+        f.auto = PROFILE.sendFound && f.to && !f.ask && !FREE_MAIL.test(f.to) ? 'yes' : '';
+        if (f.to) f.note = f.ask || (f.auto ? '' : 'The address comes from the advert. Read the advert and check it before you press Send.');
+        addJob_(f, b.name);
       });
     } catch (e) { log_('board not read', e); }
   });
   return added;
+}
+
+var FREE_MAIL = /@(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|protonmail|proton|gmx|aol|mail|webmail|telkomsa|mweb|vodamail)\./i;
+
+// The monthly "Who is hiring?" thread on Hacker News, where companies post jobs with a direct address.
+function hiringThread_(b, links) {
+  var api = 'https://hn.algolia.com/api/v1/search_by_date?tags=', out = [];
+  var text = get_(api + 'story,author_whoishiring&hitsPerPage=6'); if (!text) return out;
+  var story = JSON.parse(text).hits.filter(function (h) { return /who is hiring/i.test(h.title); })[0]; if (!story) return out;
+  for (var p = 0; p < 4; p++) {
+    var page = get_(api + 'comment,story_' + story.objectID + '&hitsPerPage=100&page=' + p); if (!page) break;
+    page = JSON.parse(page);
+    page.hits.forEach(function (h) {
+      var link = 'https://news.ycombinator.com/item?id=' + h.objectID;
+      if (String(h.parent_id) !== String(story.objectID) || links[link]) return;
+      var f = post_(String(h.comment_text || '')); if (f) { f.link = link; out.push(f); }
+    });
+    if (p + 1 >= page.nbPages) break;
+  }
+  return out;
+}
+
+// One post: "Firm | Role | REMOTE | ...", then free text. Returns null unless it suits someone outside the US and EU.
+function post_(html) {
+  var parts = html.split(/<p>/i), head = text_(parts[0]), body = text_(html);
+  body = body.replace(/\s*[\[({<]\s*(?:at|@)\s*[\])}>]\s*/gi, '@').replace(/\s*[\[({<]\s*(?:dot|\.)\s*[\])}>]\s*/gi, '.');
+  var cells = head.split('|').map(function (c) { return c.trim(); });
+  if (cells.length < 3 || !/remote/i.test(head)) return null;
+  var place = '\\b(us|usa|u\\.s\\.?a?|united states|canada|eu|europe|uk|united kingdom|india|china|brazil|latam|americas|germany|france|poland|australia|japan|est|pst|eastern|pacific)\\b';
+  var open = /worldwide|anywhere|global|any ?where|africa|emea/i.test(head);
+  if (!open && (new RegExp('remote[^|]{0,30}' + place, 'i').test(head) || new RegExp(place + '[ -]*(only|remote|based|citizens?)', 'i').test(head))) return null;
+  if (/\b(us|u\.s\.|eu|uk|canada)[ -](only|based only|citizens?)|work authori[sz]ation|must (be located|reside|live) in|applications? closed|no longer accepting|position (is )?filled/i.test(body)) return null;
+  // Posts that set tests for software, or ask that software does not apply, are left alone.
+  if (/\b(llm|ai agent|ai agents|language model|bot|bots)\b[^.]{0,40}\b(instruction|applying|application|apply)|if you are an? (ai|llm)|no (ai|automated) (applications|generated)/i.test(body)) return null;
+  var roles = [];
+  cells.slice(1).forEach(function (c) {
+    c.replace(/\([^)]*\)/g, '').split(/,|\+| \/ | and /).forEach(function (x) {
+      x = x.replace(/^[^a-z]+|[^a-z)#+.]+$/gi, '').trim(); if (x.length < 70 && wanted_(x)) roles.push(x);
+    });
+  });
+  var role = roles.filter(function (x) { return PROFILE.search.best && PROFILE.search.best.test(x); })[0] || roles[0];
+  if (!role) return null;
+  var to = (body.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) || []).map(function (e) { return e.toLowerCase(); }).filter(validEmail_)[0];
+  if (!to) return null;
+  var extra = /in the subject|subject line|\bapply by\b|deadline|closing date|link to|links to|video|recording|portfolio|answer|sentences|the following|\bwith: |tell us|questions?:/i.test(body);
+  return { firm: line_(cells[0].replace(/\(?https?:\S+/g, '').replace(/\([^)]*\)/g, ''), 120).replace(/[\s(]+$/, ''), role: line_(role, 120), city: 'Remote', to: to,
+    ask: extra ? 'They ask for something extra, such as a link or a closing date. Read the advert and change your letter before you press Send.' : '' };
 }
 
 function get_(url) {
@@ -520,7 +572,7 @@ function jobMail_(b, links) {
     if (cut) { role = top[1].slice(0, cut).trim(); firm = top[1].slice(cut).trim() || firm; }
     var to = (page.slice(page.indexOf('Job Summary')).match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:co\.za|com|africa|net|org|io)\b/ig) || []).filter(function (e) { return validEmail_(e) && !/jobmail/i.test(e); })[0] || '';
     out.push({ firm: line_(firm, 120), role: line_(role, 120), city: m[2].replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }), to: to, link: link,
-      note: to ? 'The address comes from the advert on Job Mail. Read the advert and check it before you press Send.' : firm === 'See advert' ? 'Found on Job Mail.' : '' });
+      note: firm === 'See advert' ? 'Found on Job Mail.' : '' });
   }
   return out;
 }
@@ -536,7 +588,7 @@ function key_(role, note) { return (role + '|' + note).toLowerCase().replace(/[^
 
 function text_(html) {
   return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;|&#160;/gi, ' ').replace(/&middot;|&#183;/gi, '\u00b7').replace(/&#39;|&rsquo;|&#x27;/gi, '\'').replace(/&quot;/gi, '"')
+    .replace(/&nbsp;|&#160;/gi, ' ').replace(/&middot;|&#183;/gi, '\u00b7').replace(/&#39;|&rsquo;|&#x27;/gi, '\'').replace(/&quot;/gi, '"').replace(/&#x2f;|&#47;/gi, '/')
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
 }
 
