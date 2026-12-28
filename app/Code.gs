@@ -486,7 +486,7 @@ function readBoards_() {
     var n = 0;
     try {
       (b.kind === 'himalayas' ? himalayas_(b) : b.kind === 'hn' ? hiringThread_(b, links) : b.kind === 'lawtutor' ? lawTutor_(b, links) : jobMail_(b, links)).forEach(function (f) {
-        var k = same_(f.firm, f.role), firm = f.firm.toLowerCase();
+        var k = f.firm === 'See advert' ? f.link : same_(f.firm, f.role), firm = f.firm.toLowerCase();
         if (n >= (b.most || 5) || links[f.link] || posts[k] || (firms[firm] || 0) >= (b.perFirm || 2) || !validLink_(f.link)) return;
         links[f.link] = posts[k] = 1; firms[firm] = (firms[firm] || 0) + 1; n++; added++;
         f.focus = focus_(f.role);
