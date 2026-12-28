@@ -572,7 +572,11 @@ function jobMail_(b, links) {
     role = role.charAt(0).toUpperCase() + role.slice(1); var firm = 'See advert', cut = plainEnd_(top[1], role);
     if (cut) { role = top[1].slice(0, cut).trim(); firm = top[1].slice(cut).trim() || firm; }
     var to = (page.slice(page.indexOf('Job Summary')).match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:co\.za|com|africa|net|org|io)\b/ig) || []).filter(function (e) { return validEmail_(e) && !/jobmail/i.test(e); })[0] || '';
-    out.push({ firm: line_(firm, 120), role: line_(role, 120), city: m[2].replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }), to: to, link: link,
+    var body = page.slice(page.indexOf('Job Summary')).split('Refer a friend')[0], years = Number((body.match(/(\d+)\s*(?:\+|-\s*\d+|to \d+|or more)?\s*(?:years|yrs)/i) || [])[1] || 0);
+    var ask = /pay ?-?slip|salary (expectation|requirement)|certified|copy of (your )?id\b|portfolio|in the subject|quote (the )?ref/i.test(body)
+      ? 'They ask for something extra, such as a pay slip or a reference. Read the advert before you press Send.'
+      : years > 5 ? 'They want ' + years + ' years of experience. Read the advert before you press Send.' : '';
+    out.push({ ask: ask, firm: line_(firm, 120), role: line_(role, 120), city: m[2].replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }), to: to, link: link,
       note: firm === 'See advert' ? 'Found on Job Mail.' : '' });
   }
   return out;
