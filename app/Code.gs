@@ -591,7 +591,7 @@ function advert_(b, link) {
     : /certified|matric|identity document|copy of (your )?id\b|copy of your driver|pay ?-?slip|photograph|portfolio|reference letter|subject line|should indicate|motivat\w+ letter of/i.test(body) ? 'They ask for more documents or details. Read the advert before you press Send.'
     : b.near && !b.near.test(cell('Location')) ? 'This post is outside the usual area. Send it if you would move there.' : '';
   return { firm: firm, role: cell('Position') || 'Candidate attorney', city: cell('Location').replace(/, Gauteng$/, ''), to: to, ask: to ? ask : '', link: link,
-    closing: (raw.match(/data-last="(\d{4}-\d\d-\d\d)"/) || [])[1] || '', intake: (cell('Position').match(/20\d\d/) || [''])[0], note: '' };
+    closing: !/^\d{1,2} [a-z]+ \d{4}/i.test(cell('Closing date')) ? '' : (raw.match(/data-last="(\d{4}-\d\d-\d\d)"/) || [])[1] || '', intake: (cell('Position').match(/20\d\d/) || [''])[0], note: '' };
 }
 
 // Reads the list, then each new advert. An address in an advert is shown to the user, never used by automatic mode.
